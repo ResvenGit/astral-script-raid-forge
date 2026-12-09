@@ -1,0 +1,796 @@
+/* ─────────────────────────────────────────────────────────────
+   Mobile Wallet Credentials 스타일 기반 라이트·미니멀 UI + 다크 블루 아레나 대비
+   참고: https://recent.design/i/p7jwe4i-mobile-wallet-credentials-landing
+   ───────────────────────────────────────────────────────────── */
+
+:root {
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f4f6;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text-main: #111827;
+  --text-sub: #6b7280;
+  --accent-blue: #2563eb;
+  --accent-blue-hover: #1d4ed8;
+  --accent-purple: #6366f1;
+  --accent-gold: #d97706;
+  --accent-danger: #dc2626;
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 10px 30px -10px rgba(17, 24, 39, 0.08);
+  --shadow-arena: 0 20px 45px -15px rgba(15, 23, 42, 0.32);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+  color: var(--text-main);
+  min-height: 100vh;
+  /* 쿨 오프화이트 + 은은한 모눈 그리드 + 상단 라벤더-블루 앰비언트 글로우 */
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 70% 42% at 50% -8%, rgba(37, 99, 235, 0.09), transparent 70%),
+    linear-gradient(to right, rgba(17, 24, 39, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 24, 39, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 36px 36px, 36px 36px;
+}
+
+.app-shell {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 20px 24px 56px;
+}
+
+/* 헤더 */
+.top-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 20px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.brand-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #0f172a, #2563eb);
+  color: #ffffff;
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-sub {
+  font-size: 0.8rem;
+  color: var(--text-sub);
+  margin-top: 2px;
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* FTUE 온보딩 배너 */
+.ftue-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+  color: #1e3a8a;
+}
+
+/* 시뮬레이션 샌드박스 전역 상태 바 */
+.sim-sandbox-bar {
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.sim-sandbox-bar.sim-live {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.sim-sandbox-bar.sim-isolated {
+  background: #f5f3ff;
+  border: 1px solid #c4b5fd;
+  color: #4c1d95;
+}
+
+/* 탭 바 */
+.tab-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.tab-btn {
+  background: var(--bg-surface);
+  color: var(--text-sub);
+  border: 1px solid var(--border);
+  padding: 10px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88rem;
+  letter-spacing: -0.01em;
+  transition: all 0.15s;
+}
+
+.tab-btn:hover {
+  background: #f9fafb;
+  color: var(--text-main);
+  border-color: var(--border-strong);
+}
+
+.tab-btn.active {
+  background: var(--text-main);
+  color: #ffffff;
+  border-color: var(--text-main);
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.14);
+}
+
+/* 실전 vs 돌아보기 모드 스위처 (명백한 모드 구분) */
+.mode-switcher-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.mode-switcher-bar.mode-live {
+  border-left: 4px solid var(--accent-blue);
+}
+
+.mode-switcher-bar.mode-replay {
+  border-left: 4px solid var(--accent-purple);
+  background: linear-gradient(90deg, #f5f3ff 0%, #ffffff 45%);
+}
+
+.segmented-control {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  gap: 4px;
+}
+
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  padding: 7px 14px;
+  border-radius: 7px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.seg-btn.active-live {
+  background: var(--accent-blue);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
+}
+
+.seg-btn.active-replay {
+  background: var(--accent-purple);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(99, 102, 241, 0.3);
+}
+
+.mode-desc {
+  font-size: 0.82rem;
+  color: var(--text-sub);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 공용 패널 & 카드 */
+.panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.control-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.replay-control-panel {
+  border-color: #c7d2fe;
+  background: #fafaff;
+}
+
+.panel-title {
+  margin: 0 0 14px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-main);
+}
+
+/* 버튼 */
+.btn {
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  padding: 7px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.24);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-blue-hover);
+  border-color: var(--accent-blue-hover);
+}
+
+.btn-replay-accent {
+  background: var(--accent-purple);
+  border-color: var(--accent-purple);
+  color: #ffffff;
+}
+
+.btn-replay-accent:hover:not(:disabled),
+.btn-replay-accent:focus:not(:disabled) {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+
+.btn-gold {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.btn-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: var(--accent-danger);
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  border-radius: 7px;
+}
+
+select,
+input[type='text'],
+input[type='number'] {
+  background: #ffffff;
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 0.84rem;
+}
+
+select:focus,
+input:focus {
+  outline: 2px solid rgba(37, 99, 235, 0.2);
+  border-color: var(--accent-blue);
+}
+
+/* 그리드 & 카드 */
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+/* 2줄이 온전히 다 보이고 3줄째부터 스크롤 (제작 완료 장비 / 스킬 구슬용) */
+.scroll-grid-2rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 2px 6px 4px 2px;
+}
+
+/* 보유 재료 창고용 스크롤 그리드 (약 3줄 높이) */
+.scroll-grid-materials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px 6px 4px 2px;
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-bar select {
+  padding: 4px 8px;
+  font-size: 0.78rem;
+}
+
+.filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--text-sub);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  transition: border-color 0.15s;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
+}
+
+.card.masterwork {
+  background: linear-gradient(135deg, #fffbeb, #ffffff);
+  border-color: #f59e0b;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.14);
+}
+
+/* 배지 */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+}
+
+.badge-blue {
+  background: #eff6ff;
+  color: var(--accent-blue);
+  border-color: #bfdbfe;
+}
+
+.badge-purple {
+  background: #eef2ff;
+  color: #4f46e5;
+  border-color: #c7d2fe;
+}
+
+.badge-gold {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+/* 2D 아레나 (Mobile Wallet 다크 블루 NFC 카드 오마주 — 라이트 캔버스 위 고급 대비) */
+.arena-shell {
+  background: linear-gradient(145deg, #0b1120 0%, #111c36 55%, #172554 100%);
+  border: 1px solid #1e3a8a;
+  color: #f8fafc;
+  box-shadow: var(--shadow-arena);
+}
+
+.arena-shell-replay {
+  background: linear-gradient(145deg, #0f1024 0%, #1e1b4b 55%, #2e1065 100%);
+  border-color: #4338ca;
+}
+
+.arena-shell .muted {
+  color: #94a3b8;
+}
+
+.arena-shell .badge {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+}
+
+.arena-shell .btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+
+.arena-shell .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.arena-shell .btn-primary {
+  background: var(--accent-blue);
+  border-color: #60a5fa;
+}
+
+.arena-shell .btn-replay-accent {
+  background: var(--accent-purple);
+  border-color: #818cf8;
+}
+
+.arena-wrap {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #090d1a;
+}
+
+.arena-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 유튜브 스타일 중앙 재생/일시정지 피드백 오버레이 */
+.play-state-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 72px;
+  height: 72px;
+  margin-left: -36px;
+  margin-top: -36px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  font-size: 1.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 10;
+}
+
+.play-state-overlay.pop {
+  animation: ytPlayPop 0.55s ease-out forwards;
+}
+
+@keyframes ytPlayPop {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.75);
+  }
+  40% {
+    opacity: 0.9;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+.boss-hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.boss-hp-track {
+  position: relative;
+  height: 16px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+  flex: 1;
+  min-width: 220px;
+}
+
+.boss-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #f97316);
+  transition: width 0.12s linear;
+}
+
+.boss-phase-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: #fbbf24;
+}
+
+/* 실전 진행 바 & 돌아보기 타임라인 */
+.blackbox-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.live-progress-track {
+  flex: 1;
+  min-width: 180px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.live-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #2563eb);
+  transition: width 0.15s linear;
+}
+
+.timeline-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  padding-top: 18px;
+}
+
+.timeline-slider {
+  width: 100%;
+  accent-color: #818cf8;
+  cursor: pointer;
+}
+
+.marker-pin {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 0;
+}
+
+.marker-pin:hover {
+  transform: translateX(-50%) scale(1.3);
+}
+
+/* 자동 진단 & 보상 박스 */
+.diag-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid var(--accent-blue);
+  background: #eff6ff;
+  font-size: 0.85rem;
+  color: #1e293b;
+}
+
+.diag-item.critical {
+  border-color: #fecaca;
+  border-left-color: var(--accent-danger);
+  background: #fef2f2;
+}
+
+.diag-item.warning {
+  border-color: #fde68a;
+  border-left-color: var(--accent-gold);
+  background: #fffbeb;
+}
+
+.reward-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.rank-badge {
+  font-size: 1.55rem;
+  font-weight: 800;
+  padding: 4px 14px;
+  border-radius: 12px;
+  border: 2px solid var(--accent-blue);
+  color: var(--accent-blue);
+  background: #eff6ff;
+}
+
+.rank-badge.rank-F {
+  border-color: var(--accent-danger);
+  color: var(--accent-danger);
+  background: #fef2f2;
+}
+
+/* 스크립트 슬롯 */
+.script-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  background: #f9fafb;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.script-row.highlight-fix {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+}
+
+.script-slot-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--text-main);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.78rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 원소 저울 시각화 */
+.element-scale-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+
+.synergy-meter {
+  height: 8px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.synergy-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #6366f1);
+  transition: width 0.25s;
+}
+
+/* 로그 박스 */
+.log-box {
+  max-height: 220px;
+  overflow-y: auto;
+  background: #f9fafb;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-family: 'Consolas', monospace;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: #1f2937;
+}
+
+.log-time {
+  color: #6b7280;
+}
+
+.muted {
+  color: var(--text-sub);
+  font-size: 0.82rem;
+}
+
+.toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--text-main);
+  color: #ffffff;
+  padding: 11px 16px;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(17, 24, 39, 0.25);
+  z-index: 999;
+  font-size: 0.85rem;
+  font-weight: 500;
+}

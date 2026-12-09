@@ -1,0 +1,346 @@
+// ─────────────────────────────────────────────────────────────
+// 아스트라 기공단: 전술각인 — 공용 타입 정의
+// ─────────────────────────────────────────────────────────────
+
+export type ElementType = 'fire' | 'wind' | 'earth' | 'water' | 'none';
+
+export type MaterialCategory =
+  | 'mineral'   // 광물/주괴
+  | 'gem'       // 석재/보석
+  | 'wood'      // 목재/식물
+  | 'leather'   // 가죽/천
+  | 'beast'     // 동물성 재료
+  | 'mana';     // 마력재 (스킬 태그 및 광역 태그 포함)
+
+export type MaterialGrade = 'low' | 'mid' | 'high' | 'epic';
+
+export type SkillTag =
+  | 'taunt'      // #대상제어
+  | 'shield'     // #피해경감
+  | 'heal'       // #복구
+  | 'cleanse'    // #상태관리
+  | 'interrupt'  // #전술무력화
+  | 'damage';    // #화력투사
+
+export type ManaTag = SkillTag | 'aoe_mod'; // 'aoe_mod' = 광역 확장 마력재
+
+export type SkillScope = 'single' | 'aoe';
+
+export type EquipmentSlot = 'weapon' | 'armor' | 'accessory';
+
+export type ConditionType =
+  | 'always'
+  | 'self_hp_below'
+  | 'ally_hp_below'
+  | 'ally_dead'
+  | 'ally_silenced'
+  | 'ally_has_dot'
+  | 'self_not_top_aggro'
+  | 'boss_charging'
+  | 'adds_alive';
+
+export interface ScriptCondition {
+  type: ConditionType;
+  threshold?: number; // HP% 기준 (예: 50)
+  negate?: boolean;
+}
+
+export interface ScriptRule {
+  id: string;
+  condition: ScriptCondition;
+  skillId: string; // 장착한 스킬 구슬 ID 또는 기본 스킬 ID
+}
+
+export interface StatBlock {
+  hp: number;
+  atk: number;
+  def: number;
+  critRate: number;      // 0 ~ 1 (예: 0.05 = 5%)
+  cdr: number;           // 0 ~ 0.5 (쿨타임 감소율)
+  elementAmp: number;    // 속성 피해 증폭 (0 ~ 1)
+  healBonus: number;     // 치유 효율 증가
+  debuffResist: number;  // 상태이상 저항
+  reflect: number;       // 피해 반사
+}
+
+export interface MaterialItem {
+  category: MaterialCategory;
+  element: ElementType;
+  grade: MaterialGrade;
+  manaTag?: ManaTag; // 마력재인 경우 결정하는 스킬 태그 또는 광역(aoe_mod)
+  count: number;
+}
+
+export interface CraftedEquipment {
+  id: string;
+  name: string;
+  recipeId: string;
+  slot: EquipmentSlot;
+  element: ElementType;
+  synergyCount: number;
+  synergyBonus: number;
+  isMasterwork: boolean;
+  stats: Partial<StatBlock>;
+  ingredients: Array<{
+    category: MaterialCategory;
+    element: ElementType;
+    grade: MaterialGrade;
+  }>;
+}
+
+export interface SkillDef {
+  id: string;
+  name: string;
+  tag: SkillTag;
+  scope: SkillScope;
+  element: ElementType;
+  cooldown: number;      // 초 단위
+  power: number;         // 계수 (공격력 배율 또는 치유/방어막 계수)
+  critBonus: number;     // 스킬 고유 치명타 확률 보너스
+  aggroMult: number;     // 위협수치 배율
+  canRevive?: boolean;   // 부활 가능 여부 (기본 카탈로그 부활 스킬)
+  isCrafted?: boolean;
+  isMasterwork?: boolean;
+  synergyBonus?: number;
+  ingredients?: Array<{
+    category: MaterialCategory;
+    element: ElementType;
+    grade: MaterialGrade;
+    manaTag?: ManaTag;
+  }>;
+}
+
+export interface CharacterConfig {
+  id: string;
+  name: string;
+  roleTitle: string;
+  avatarColor: string;
+  baseElement: ElementType;
+  level: number;
+  xp: number;
+  pendingPoints: number;
+  /** 투자된 스탯 포인트 (총합 = 15 + 5*(level-1)) */
+  allocatedPoints: {
+    hp: number;
+    atk: number;
+    def: number;
+    crit: number;
+    cdr: number;
+  };
+  equipment: {
+    weapon: string | null;
+    armor: string | null;
+    accessory: string | null;
+  };
+  /** 장착한 스킬 ID (최대 3개) */
+  equippedSkillIds: string[];
+  /** 전술 스크립트 슬롯 (최대 5개, 6번은 기본 공격 고정) */
+  script: ScriptRule[];
+}
+
+export interface BossPatternDef {
+  id: string;
+  name: string;
+  category: 'single_buster' | 'aoe_threat' | 'dot_env' | 'silence_cc' | 'summon';
+  firstCast: number;      // 첫 시전 시각(초)
+  interval: number;       // 반복 간격(초)
+  telegraphSec: number;   // 전조 경고 시간(초)
+  powerMult: number;      // 보스 공격력 배율
+  statusDuration?: number;
+  dotTicks?: number;
+  summonCount?: number;
+  phase2Only?: boolean;
+  comboFollowupId?: string; // 페이즈2 연계 후속 패턴 ID
+  comboDelaySec?: number;
+}
+
+export interface BossChallengeDef {
+  id: string;
+  title: string;
+  description: string;
+  type: 'max_party_size' | 'counter_element' | 'speed_clear' | 'no_death';
+  value: number;
+}
+
+export interface BossDef {
+  id: string;
+  tier: number;
+  name: string;
+  title: string;
+  lore: string;
+  element: ElementType;
+  recommendedLevel: number;
+  hp: number;
+  atk: number;
+  def: number;
+  basicAttackInterval: number;
+  phase2HpRatio: number;         // 예: 0.5 (50% 이하 격노)
+  phase2CooldownMult: number;    // 예: 0.7 (쿨타임 30% 단축)
+  targetTimeSec: number;
+  xpReward: number;
+  accentColor: string;
+  patterns: BossPatternDef[];
+  challenges: BossChallengeDef[];
+  dropBias: {
+    preferredElement: ElementType;
+    preferredCategories: MaterialCategory[];
+    epicChance: number;
+  };
+}
+
+// ── 전투 리플레이 및 블랙박스 진단 타입 ─────────────────────────
+
+export type CombatEventType =
+  | 'start'
+  | 'skill'
+  | 'basic_attack'
+  | 'boss_telegraph'
+  | 'boss_skill'
+  | 'boss_basic'
+  | 'heal'
+  | 'shield'
+  | 'cleanse'
+  | 'interrupt'
+  | 'dot_tick'
+  | 'summon'
+  | 'add_attack'
+  | 'add_die'
+  | 'phase2'
+  | 'death'
+  | 'revive'
+  | 'victory'
+  | 'defeat';
+
+export interface CombatEvent {
+  time: number;
+  type: CombatEventType;
+  actorId: string;
+  actorName: string;
+  targetIds: string[];
+  targetNames: string[];
+  skillName?: string;
+  skillTag?: SkillTag;
+  scriptSlotIndex?: number; // 0~4, 5=기본공격
+  scriptRuleText?: string;
+  element?: ElementType;
+  amount?: number;
+  isCrit?: boolean;
+  elementRelation?: 'advantage' | 'disadvantage' | 'neutral';
+  absorbed?: number;
+  message: string;
+}
+
+export interface ReplaySnapshot {
+  time: number;
+  bossHp: number;
+  bossMaxHp: number;
+  bossPhase: 1 | 2;
+  bossTelegraph?: {
+    patternName: string;
+    category: BossPatternDef['category'];
+    remainingSec: number;
+    totalSec: number;
+  };
+  adds: Array<{
+    id: string;
+    name: string;
+    hp: number;
+    maxHp: number;
+    alive: boolean;
+  }>;
+  party: Array<{
+    id: string;
+    name: string;
+    element: ElementType;
+    hp: number;
+    maxHp: number;
+    shield: number;
+    alive: boolean;
+    aggro: number;
+    isTopAggro: boolean;
+    silencedSec: number;
+    dotTicksLeft: number;
+    totalDamage: number;
+    totalHeal: number;
+  }>;
+}
+
+export interface FatalMarker {
+  time: number;
+  kind: 'death' | 'unshielded_buster' | 'silence_neglect' | 'phase2' | 'aggro_loss';
+  icon: string;
+  label: string;
+  detail: string;
+}
+
+export interface TacticalDiagnosis {
+  severity: 'critical' | 'warning' | 'tip';
+  time?: number;
+  title: string;
+  suggestion: string;
+}
+
+export type TacticalRank = 'S' | 'A' | 'B' | 'C' | 'F';
+
+export interface CombatResult {
+  seed: number;
+  bossId: string;
+  victory: boolean;
+  durationSec: number;
+  rank: TacticalRank;
+  rankScore: number;
+  deathsCount: number;
+  gimmickCounterRate: number; // 0~1
+  completedChallengeIds: string[];
+  events: CombatEvent[];
+  snapshots: ReplaySnapshot[];
+  markers: FatalMarker[];
+  diagnoses: TacticalDiagnosis[];
+  partySummary: Array<{
+    id: string;
+    name: string;
+    element: ElementType;
+    totalDamage: number;
+    totalHeal: number;
+    damageTaken: number;
+    deaths: number;
+    aliveAtEnd: boolean;
+  }>;
+}
+
+export interface RecentRaidRecord {
+  seed: number;
+  bossId: string;
+  bossName: string;
+  victory: boolean;
+  rank: TacticalRank;
+  durationSec: number;
+  timestamp: number;
+}
+
+export interface SaveState {
+  schemaVersion: number;
+  accountId: string;
+  stateRevision: number;
+  ftueCompleted: boolean;
+  ftueStep: 0 | 1 | 2 | 3; // 0: 첫출격 전, 1: 1차패배 후 진단 확인, 2: 스크립트 수정 완료, 3: 튜토리얼 완료
+  roster: CharacterConfig[];
+  activePartyIds: string[];
+  materials: MaterialItem[];
+  equipments: CraftedEquipment[];
+  craftedSkills: SkillDef[];
+  bestiary: Record<
+    string,
+    {
+      clears: number;
+      bestRank: TacticalRank;
+      bestTimeSec: number | null;
+      completedChallenges: string[];
+      discoveredDrops: string[];
+    }
+  >;
+  selectedBossId: string;
+  fixedSeed: number | null;
+  recentRaids: RecentRaidRecord[];
+  soundEnabled: boolean;
+}

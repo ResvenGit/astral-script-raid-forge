@@ -1,0 +1,470 @@
+// ─────────────────────────────────────────────────────────────
+// 기공단 & 전술각인 탭 — 4인 편성 · 스탯/장비 · 스크립트 에디터 · 코드 공유
+// ─────────────────────────────────────────────────────────────
+
+import { encodeBlueprint } from '../../core/blueprint';
+import {
+  BASE_SKILLS,
+  CONDITION_LABELS,
+  SKILL_TAG_LABELS,
+} from '../../core/data/gameData';
+import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
+import { computeCharacterStats, resolveSkill, xpNeededForLevel } from '../../core/stats';
+import type { ConditionType, SaveState, SkillDef } from '../../core/types';
+
+export interface RosterTabContext {
+  state: SaveState;
+  onSaveAndRender: (toastMsg?: string) => void;
+  onJumpToRaid: () => void;
+  onImportBlueprint: (code: string) => void;
+}
+
+let selectedCharId = 'bron';
+
+const STAT_KO_LABELS: Record<'hp' | 'atk' | 'def' | 'crit' | 'cdr', string> = {
+  hp: '체력',
+  atk: '공격력',
+  def: '방어력',
+  crit: '치명타',
+  cdr: '쿨감',
+};
+
+const ALL_CONDITIONS: ConditionType[] = [
+  'boss_charging',
+  'self_not_top_aggro',
+  'self_hp_below',
+  'ally_hp_below',
+  'ally_dead',
+  'ally_silenced',
+  'ally_has_dot',
+  'adds_alive',
+  'always',
+];
+
+export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): void {
+  const { state } = ctx;
+  if (!state.roster.some((c) => c.id === selectedCharId)) {
+    selectedCharId = state.roster[0]?.id ?? '';
+  }
+  const char = state.roster.find((c) => c.id === selectedCharId)!;
+  const { stats, effectiveElement } = computeCharacterStats(char, state.equipments);
+
+  const allAvailableSkills: SkillDef[] = [
+    ...Object.values(BASE_SKILLS).filter((s) => s.id !== 'basic_attack'),
+    ...state.craftedSkills,
+  ];
+
+  // FTUE 단계 1: 브론 방벽 올리기 유도 하이라이트 체크
+  const isFtueFixTarget = !state.ftueCompleted && state.ftueStep === 1 && char.id === 'bron';
+
+  container.innerHTML = `
+    <div class="grid-2">
+      <!-- 좌측: 기공단 로스터 & 출격 파티(최대 4인) -->
+      <div class="panel">
+        <h3 class="panel-title">
+          <span>🧑‍🤝‍🧑 기공단 로스터 (출격 ${state.activePartyIds.length}/4인)</span>
+          <span class="muted">클릭하여 전술각인 편집</span>
+        </h3>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${state.roster
+            .map((c) => {
+              const info = computeCharacterStats(c, state.equipments);
+              const isActive = state.activePartyIds.includes(c.id);
+              const isSelected = c.id === char.id;
+              return `
+                <div class="card roster-card" data-id="${c.id}" style="cursor:pointer; border-color:${
+                  isSelected ? 'var(--accent-blue)' : 'var(--border)'
+                }; background:${isSelected ? '#eff6ff' : 'var(--bg-surface)'}">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div>
+                      <strong style="color:${ELEMENT_COLORS[info.effectiveElement]}">
+                        ${ELEMENT_ICONS[info.effectiveElement]} ${c.name}
+                      </strong>
+                      <span class="badge">Lv.${c.level}</span>
+                      ${
+                        c.pendingPoints > 0
+                          ? `<span class="badge" style="background:rgba(251,191,36,0.2); color:var(--accent-gold)">+${c.pendingPoints} pt</span>`
+                          : ''
+                      }
+                      <div class="muted">${c.roleTitle} · XP ${c.xp}/${xpNeededForLevel(c.level)}</div>
+                    </div>
+                    <label style="display:flex; align-items:center; gap:5px; font-size:0.8rem;" onclick="event.stopPropagation()">
+                      <input type="checkbox" class="party-toggle" data-id="${c.id}" ${isActive ? 'checked' : ''} ${
+                        !isActive && state.activePartyIds.length >= 4 ? 'disabled' : ''
+                      } />
+                      출격
+                    </label>
+                  </div>
+                  <div class="muted" style="margin-top:6px;">
+                    체력 ${info.stats.hp} · 공격력 ${info.stats.atk} · 방어력 ${info.stats.def} · 치명타 ${Math.round(
+                      info.stats.critRate * 100
+                    )}% · 쿨감 ${Math.round(info.stats.cdr * 100)}%
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+
+        <!-- 전술 설계도 코드 공유 (방송 참여용) -->
+        <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+          <h4 style="margin:0 0 8px; font-size:0.9rem; color:var(--accent-gold)">📡 전술 설계도 코드 공유 (방송/시청자 대회용)</h4>
+          <div style="display:flex; gap:8px; margin-bottom:8px;">
+            <button id="btn-copy-bp" class="btn btn-gold btn-sm">📋 내 전술 코드 복사</button>
+            <button id="btn-import-bp" class="btn btn-sm">📥 코드 불러오기</button>
+          </div>
+          <input id="bp-input" type="text" placeholder="AS1-... 전술 코드를 여기에 붙여넣고 불러오기" style="width:100%;" />
+        </div>
+      </div>
+
+      <!-- 우측: 선택 캐릭터 상세 (스탯 배분 · 장비 · 스킬 · 전술 스크립트) -->
+      <div class="panel">
+        <h3 class="panel-title">
+          <span style="color:${ELEMENT_COLORS[effectiveElement]}">${ELEMENT_ICONS[effectiveElement]} ${char.name} — 전술각인 & 무장</span>
+          <span class="badge">전투 속성: ${ELEMENT_LABELS[effectiveElement]}</span>
+        </h3>
+
+        <!-- 레벨업 미배분 포인트 -->
+        ${
+          char.pendingPoints > 0
+            ? `
+          <div class="ftue-banner" style="padding:8px 12px; margin-bottom:12px;">
+            <span>✨ 미배분 스탯 포인트: <strong>${char.pendingPoints} pt</strong></span>
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              ${(['hp', 'atk', 'def', 'crit', 'cdr'] as const)
+                .map(
+                  (k) =>
+                    `<button class="btn btn-sm btn-spend-pt" data-stat="${k}">+${STAT_KO_LABELS[k]}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        <!-- 장비 3슬롯 -->
+        <div style="margin-bottom:12px;">
+          <div class="muted" style="margin-bottom:4px;">장착 장비 (<strong>장착한 무기의 속성</strong>이 캐릭터 전투 속성을 결정합니다)</div>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+            ${(['weapon', 'armor', 'accessory'] as const)
+              .map((slot) => {
+                const label = slot === 'weapon' ? '무기 (속성 결정)' : slot === 'armor' ? '방어구' : '장신구';
+                const options = state.equipments.filter((e) => e.slot === slot);
+                return `
+                  <div>
+                    <div class="muted" style="font-size:0.74rem;">${label}</div>
+                    <select class="eq-select" data-slot="${slot}" style="width:100%;">
+                      <option value="">(미장착)</option>
+                      ${options
+                        .map((e) => {
+                          const wearer = state.roster.find(
+                            (other) => other.id !== char.id && other.equipment[slot] === e.id
+                          );
+                          const wearerTag = wearer ? ` (${wearer.name} 착용 중)` : '';
+                          return `<option value="${e.id}" ${char.equipment[slot] === e.id ? 'selected' : ''}>${
+                            ELEMENT_ICONS[e.element]
+                          } ${e.name}${wearerTag}</option>`;
+                        })
+                        .join('')}
+                    </select>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <!-- 스킬 구슬 3슬롯 -->
+        <div style="margin-bottom:14px;">
+          <div class="muted" style="margin-bottom:4px;">장착 스킬 구슬 (최대 3개 · 제작 구슬은 1인 전용)</div>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+            ${[0, 1, 2]
+              .map((slotIdx) => {
+                const currentId = char.equippedSkillIds[slotIdx] ?? '';
+                return `
+                  <select class="skill-slot-select" data-slot="${slotIdx}" style="width:100%;">
+                    ${allAvailableSkills
+                      .map((s) => {
+                        const wearer = s.isCrafted
+                          ? state.roster.find((other) => other.id !== char.id && other.equippedSkillIds.includes(s.id))
+                          : undefined;
+                        const wearerTag = wearer ? ` (${wearer.name} 착용 중)` : '';
+                        return `<option value="${s.id}" ${s.id === currentId ? 'selected' : ''}>${s.isCrafted ? '🔮 ' : ''}${
+                          s.name
+                        } (${SKILL_TAG_LABELS[s.tag]})${wearerTag}</option>`;
+                      })
+                      .join('')}
+                  </select>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <!-- 하향식 전술 스크립트 에디터 -->
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong>⚡ 전술 각인 스크립트 (위에서 아래로 순차 판정)</strong>
+            <button id="btn-add-rule" class="btn btn-sm" ${char.script.length >= 5 ? 'disabled' : ''}>+ 슬롯 추가</button>
+          </div>
+          ${
+            isFtueFixTarget
+              ? `<div class="diag-item warning" style="margin-bottom:8px;">
+                  <strong>🎯 튜토리얼 미션:</strong> 아래 노란 테두리의 <strong>수호의 방벽</strong> 줄을 <strong>▲ 버튼</strong>으로 1~2번 슬롯까지 끌어올린 뒤 레이드에 재출격하세요!
+                </div>`
+              : ''
+          }
+          <div id="script-list">
+            ${char.script
+              .map((rule, idx) => {
+                const needsThreshold = rule.condition.type === 'self_hp_below' || rule.condition.type === 'ally_hp_below';
+                const isShieldHighlight = isFtueFixTarget && rule.skillId === 'aegis_barrier';
+                const equippedOptions = char.equippedSkillIds.map((sid) => resolveSkill(sid, state.craftedSkills));
+                return `
+                  <div class="script-row ${isShieldHighlight ? 'highlight-fix' : ''}">
+                    <span class="script-slot-num">${idx + 1}</span>
+                    <select class="rule-cond" data-idx="${idx}">
+                      ${ALL_CONDITIONS.map(
+                        (c) => `<option value="${c}" ${rule.condition.type === c ? 'selected' : ''}>${CONDITION_LABELS[c]}</option>`
+                      ).join('')}
+                    </select>
+                    ${
+                      needsThreshold
+                        ? `<input type="number" class="rule-thresh" data-idx="${idx}" min="10" max="95" step="5" value="${
+                            rule.condition.threshold ?? 50
+                          }" style="width:62px;" />%`
+                        : ''
+                    }
+                    <span>→</span>
+                    <select class="rule-skill" data-idx="${idx}">
+                      ${equippedOptions
+                        .map(
+                          (sk) =>
+                            `<option value="${sk.id}" ${rule.skillId === sk.id ? 'selected' : ''}>${sk.name}</option>`
+                        )
+                        .join('')}
+                    </select>
+                    <div style="margin-left:auto; display:flex; gap:4px;">
+                      <button class="btn btn-sm btn-move-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''}>▲</button>
+                      <button class="btn btn-sm btn-move-down" data-idx="${idx}" ${
+                        idx === char.script.length - 1 ? 'disabled' : ''
+                      }>▼</button>
+                      <button class="btn btn-danger btn-sm btn-del-rule" data-idx="${idx}">✕</button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+            <div class="script-row" style="opacity:0.65;">
+              <span class="script-slot-num">6</span>
+              <span class="muted">조건 없음 (시스템 고정) → <strong>기본 공격</strong> (무행동 방지)</span>
+            </div>
+          </div>
+
+          <div style="margin-top:12px; display:flex; justify-content:flex-end;">
+            <button id="btn-go-raid" class="btn btn-primary">⚔️ 설정 완료 · 레이드 출격하러 가기</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 이벤트 바인딩
+  container.querySelectorAll<HTMLElement>('.roster-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      selectedCharId = card.dataset.id!;
+      renderRosterTab(container, ctx);
+    });
+  });
+
+  container.querySelectorAll<HTMLInputElement>('.party-toggle').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const id = chk.dataset.id!;
+      if (chk.checked) {
+        if (state.activePartyIds.length < 4 && !state.activePartyIds.includes(id)) {
+          state.activePartyIds.push(id);
+        }
+      } else {
+        if (state.activePartyIds.length > 1) {
+          state.activePartyIds = state.activePartyIds.filter((x) => x !== id);
+        }
+      }
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('.btn-spend-pt').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (char.pendingPoints <= 0) return;
+      const stat = btn.dataset.stat as keyof typeof char.allocatedPoints;
+      char.allocatedPoints[stat] += 1;
+      char.pendingPoints -= 1;
+      ctx.onSaveAndRender(`${char.name}의 ${STAT_KO_LABELS[stat]} +1 투자 완료`);
+    });
+  });
+
+  container.querySelectorAll<HTMLSelectElement>('.eq-select').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const slot = sel.dataset.slot as keyof typeof char.equipment;
+      const eqId = sel.value || null;
+      if (eqId) {
+        const wearer = state.roster.find((other) => other.id !== char.id && other.equipment[slot] === eqId);
+        if (wearer) {
+          const eq = state.equipments.find((e) => e.id === eqId);
+          const ok = confirm(
+            `${wearer.name}이(가) 착용 중인 '${eq?.name ?? '장비'}'입니다.\n${wearer.name}의 착용을 해제하고 ${char.name}에게 장착할까요?`
+          );
+          if (!ok) {
+            renderRosterTab(container, ctx);
+            return;
+          }
+          wearer.equipment[slot] = null;
+        }
+      }
+      char.equipment[slot] = eqId;
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelectorAll<HTMLSelectElement>('.skill-slot-select').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const slotIdx = Number(sel.dataset.slot);
+      const newSkillId = sel.value;
+      const craftedOrb = state.craftedSkills.find((s) => s.id === newSkillId);
+      if (craftedOrb) {
+        const wearer = state.roster.find(
+          (other) => other.id !== char.id && other.equippedSkillIds.includes(newSkillId)
+        );
+        if (wearer) {
+          const ok = confirm(
+            `${wearer.name}이(가) 장착 중인 '${craftedOrb.name}'입니다.\n${wearer.name}의 장착을 해제하고 ${char.name}에게 장착할까요?`
+          );
+          if (!ok) {
+            renderRosterTab(container, ctx);
+            return;
+          }
+          wearer.equippedSkillIds = wearer.equippedSkillIds.map((sid) =>
+            sid === newSkillId ? 'power_strike' : sid
+          );
+          wearer.script = wearer.script.filter((r) => r.skillId !== newSkillId);
+        }
+      }
+      char.equippedSkillIds[slotIdx] = newSkillId;
+      ctx.onSaveAndRender();
+    });
+  });
+
+  const checkFtueFixComplete = () => {
+    if (!state.ftueCompleted && state.ftueStep === 1 && char.id === 'bron') {
+      const alwaysIdx = char.script.findIndex((r) => r.condition.type === 'always');
+      const shieldIdx = char.script.findIndex((r) => r.skillId === 'aegis_barrier');
+      if (shieldIdx !== -1 && (alwaysIdx === -1 || shieldIdx < alwaysIdx)) {
+        state.ftueStep = 2;
+      }
+    }
+  };
+
+  container.querySelectorAll<HTMLSelectElement>('.rule-cond').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.dataset.idx);
+      const type = sel.value as ConditionType;
+      char.script[idx].condition = {
+        type,
+        threshold: type === 'self_hp_below' || type === 'ally_hp_below' ? 55 : undefined,
+      };
+      checkFtueFixComplete();
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelectorAll<HTMLInputElement>('.rule-thresh').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const idx = Number(inp.dataset.idx);
+      char.script[idx].condition.threshold = Math.max(10, Math.min(95, Number(inp.value) || 50));
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelectorAll<HTMLSelectElement>('.rule-skill').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const idx = Number(sel.dataset.idx);
+      char.script[idx].skillId = sel.value;
+      checkFtueFixComplete();
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('.btn-move-up').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      if (idx <= 0) return;
+      [char.script[idx - 1], char.script[idx]] = [char.script[idx], char.script[idx - 1]];
+      checkFtueFixComplete();
+      ctx.onSaveAndRender(state.ftueStep === 2 ? '✅ 전술 수정 완료! 이제 레이드에 재출격해 승리를 확인하세요!' : undefined);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('.btn-move-down').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      if (idx >= char.script.length - 1) return;
+      [char.script[idx], char.script[idx + 1]] = [char.script[idx + 1], char.script[idx]];
+      checkFtueFixComplete();
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('.btn-del-rule').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      char.script.splice(idx, 1);
+      checkFtueFixComplete();
+      ctx.onSaveAndRender();
+    });
+  });
+
+  container.querySelector('#btn-add-rule')?.addEventListener('click', () => {
+    if (char.script.length >= 5) return;
+    char.script.push({
+      id: `r_${Date.now()}`,
+      condition: { type: 'always' },
+      skillId: char.equippedSkillIds[0] ?? 'power_strike',
+    });
+    ctx.onSaveAndRender();
+  });
+
+  container.querySelector('#btn-go-raid')?.addEventListener('click', () => {
+    ctx.onJumpToRaid();
+  });
+
+  // 전술 코드 복사 / 불러오기 (불러오기는 항상 격리 시뮬레이션 샌드박스로 연결)
+  container.querySelector('#btn-copy-bp')?.addEventListener('click', async () => {
+    const code = encodeBlueprint({
+      version: 1,
+      ownerId: state.accountId,
+      baseRevision: state.stateRevision,
+      label: `${state.accountId} 전술 설계도`,
+      bossId: state.selectedBossId,
+      seed: state.fixedSeed,
+      activePartyIds: state.activePartyIds,
+      roster: state.roster,
+      equipments: state.equipments,
+      craftedSkills: state.craftedSkills,
+    });
+    const inp = container.querySelector<HTMLInputElement>('#bp-input');
+    if (inp) inp.value = code;
+    try {
+      await navigator.clipboard.writeText(code);
+      ctx.onSaveAndRender(`📋 전술 코드 복사 완료! (ID: ${state.accountId} · rev #${state.stateRevision})`);
+    } catch {
+      ctx.onSaveAndRender('📋 아래 입력창에 전술 코드가 생성되었습니다.');
+    }
+  });
+
+  container.querySelector('#btn-import-bp')?.addEventListener('click', () => {
+    const inp = container.querySelector<HTMLInputElement>('#bp-input');
+    const code = inp?.value ?? '';
+    ctx.onImportBlueprint(code);
+  });
+}
