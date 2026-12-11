@@ -13,8 +13,10 @@ import {
 import {
   CATEGORY_LABELS,
   EQUIPMENT_RECIPES,
+  formatStatBlockKo,
   getMaterialDisplayName,
   GRADE_LABELS,
+  GRADE_SORT_ORDER,
   MANA_TAG_LABELS,
   SKILL_TAG_DESCRIPTIONS,
   SKILL_TAG_LABELS,
@@ -55,6 +57,22 @@ let eqFilterUnequippedOnly = false;
 let orbFilterTag: 'all' | SkillTag = 'all';
 let orbFilterElement: 'all' | ElementType = 'all';
 let orbFilterScope: 'all' | SkillScope = 'all';
+
+const ELEMENT_SORT_ORDER: Record<ElementType, number> = {
+  fire: 0,
+  wind: 1,
+  earth: 2,
+  water: 3,
+  none: 4,
+};
+
+function compareMaterials(a: MaterialItem, b: MaterialItem): number {
+  const gDiff = GRADE_SORT_ORDER[a.grade] - GRADE_SORT_ORDER[b.grade];
+  if (gDiff !== 0) return gDiff;
+  const eDiff = ELEMENT_SORT_ORDER[a.element] - ELEMENT_SORT_ORDER[b.element];
+  if (eDiff !== 0) return eDiff;
+  return a.category.localeCompare(b.category);
+}
 
 function formatMaterialLabel(m: MaterialItem, remainCount: number): string {
   const extra = m.manaTag ? ` [${MANA_TAG_LABELS[m.manaTag]}]` : '';
@@ -107,13 +125,15 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
       )
     : null;
 
-  // 스킬 구슬 슬롯 유효성 및 앞 슬롯 차감 계산
+  // 스킬 구슬 슬롯 유효성 및 앞 슬롯 차감 계산 (등급 내림차순 → 속성순 정렬)
   const skillManaList = state.materials
     .map((m, idx) => ({ m, idx }))
-    .filter((x) => x.m.category === 'mana' && x.m.manaTag && x.m.manaTag !== 'aoe_mod' && x.m.count > 0);
+    .filter((x) => x.m.category === 'mana' && x.m.manaTag && x.m.manaTag !== 'aoe_mod' && x.m.count > 0)
+    .sort((a, b) => compareMaterials(a.m, b.m));
   const aoeManaList = state.materials
     .map((m, idx) => ({ m, idx }))
-    .filter((x) => x.m.category === 'mana' && x.m.manaTag === 'aoe_mod' && x.m.count > 0);
+    .filter((x) => x.m.category === 'mana' && x.m.manaTag === 'aoe_mod' && x.m.count > 0)
+    .sort((a, b) => compareMaterials(a.m, b.m));
 
   if (!skillManaList.some((x) => x.idx === orbManaIdx)) orbManaIdx = -1;
   if (!aoeManaList.some((x) => x.idx === orbAoeIdx)) orbAoeIdx = -1;
@@ -124,7 +144,8 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
 
   const freeMatList = state.materials
     .map((m, idx) => ({ m, idx, remain: m.count - (orbUsedBeforeFree.get(idx) ?? 0) }))
-    .filter((x) => x.remain > 0);
+    .filter((x) => x.remain > 0)
+    .sort((a, b) => compareMaterials(a.m, b.m));
 
   if (!freeMatList.some((x) => x.idx === orbFreeIdx)) orbFreeIdx = -1;
 
@@ -196,7 +217,8 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
               const usedMap = eqUsedBeforeSlot[slotIdx];
               const options = state.materials
                 .map((m, idx) => ({ m, idx, remain: m.count - (usedMap.get(idx) ?? 0) }))
-                .filter((x) => x.m.category === cat && x.remain > 0);
+                .filter((x) => x.m.category === cat && x.remain > 0)
+                .sort((a, b) => compareMaterials(a.m, b.m));
               return `
                 <div style="margin-bottom: 8px;">
                   <div class="muted" style="margin-bottom: 3px;">슬롯 ${slotIdx + 1}: <strong>${CATEGORY_LABELS[cat]}</strong></div>
@@ -251,9 +273,7 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
               </div>
               <div style="margin-top:8px; font-size:0.83rem;">
                 예상 명칭: <strong>${eqPreview.previewName}</strong><br/>
-                예상 스탯: <span class="muted">${Object.entries(eqPreview.stats)
-                  .map(([k, v]) => `${k} +${v}`)
-                  .join(' · ')}</span>
+                예상 스탯: <span class="muted">${formatStatBlockKo(eqPreview.stats)}</span>
               </div>
             `
               : ''
@@ -387,9 +407,7 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
                         <span class="badge" style="color:${ELEMENT_COLORS[eq.element]};">${ELEMENT_ICONS[eq.element]} ${slotLabel}</span>
                       </div>
                       <div class="muted" style="margin:6px 0; font-size:0.78rem;">
-                        ${Object.entries(eq.stats)
-                          .map(([k, v]) => `${k} +${v}`)
-                          .join(' · ')}
+                        ${formatStatBlockKo(eq.stats)}
                       </div>
                       <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                         <span class="muted" style="font-size:0.76rem;">${owner ? `👤 ${owner.name} 착용 중` : '미장착'}</span>

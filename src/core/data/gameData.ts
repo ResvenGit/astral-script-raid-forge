@@ -86,6 +86,42 @@ export function getMaterialDisplayName(category: MaterialCategory, grade: Materi
   return MATERIAL_ITEM_NAMES[category][grade];
 }
 
+/** 등급 정렬 우선순위 (에픽 → 상급 → 중급 → 하급) */
+export const GRADE_SORT_ORDER: Record<MaterialGrade, number> = {
+  epic: 0,
+  high: 1,
+  mid: 2,
+  low: 3,
+};
+
+/** 장비 스탯 블록 한글 포맷팅 (영문 키 제거 및 % 단위 통일) */
+const STAT_DISPLAY_META: Record<keyof StatBlock, { label: string; isPercent: boolean }> = {
+  hp: { label: '체력', isPercent: false },
+  atk: { label: '공격력', isPercent: false },
+  def: { label: '방어력', isPercent: false },
+  critRate: { label: '치명타', isPercent: true },
+  cdr: { label: '쿨감', isPercent: true },
+  elementAmp: { label: '속성증폭', isPercent: true },
+  healBonus: { label: '치유효율', isPercent: true },
+  debuffResist: { label: '상태저항', isPercent: true },
+  reflect: { label: '피해반사', isPercent: true },
+};
+
+export function formatStatBlockKo(stats: Partial<StatBlock>): string {
+  return Object.entries(stats)
+    .filter(([, v]) => typeof v === 'number' && v !== 0)
+    .map(([k, v]) => {
+      const meta = STAT_DISPLAY_META[k as keyof StatBlock];
+      if (!meta) return `${k} +${v}`;
+      if (meta.isPercent) {
+        const pct = Number(((v as number) * 100).toFixed(1));
+        return `${meta.label} +${pct}%`;
+      }
+      return `${meta.label} +${Number((v as number).toFixed(1))}`;
+    })
+    .join(' · ');
+}
+
 export const SKILL_TAG_LABELS: Record<SkillTag, string> = {
   taunt: '#대상제어',
   shield: '#피해경감',

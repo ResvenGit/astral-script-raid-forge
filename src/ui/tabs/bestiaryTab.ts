@@ -8,6 +8,7 @@ import {
   getMaterialDisplayName,
   GRADE_COLORS,
   GRADE_LABELS,
+  GRADE_SORT_ORDER,
   MANA_TAG_LABELS,
 } from '../../core/data/gameData';
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
@@ -18,12 +19,20 @@ let matFilterElement: 'all' | ElementType = 'all';
 let matFilterGrade: 'all' | MaterialGrade = 'all';
 
 export function renderBestiaryTab(container: HTMLElement, state: SaveState): void {
-  const filteredMaterials = state.materials.filter((m) => {
-    if (matFilterCategory !== 'all' && m.category !== matFilterCategory) return false;
-    if (matFilterElement !== 'all' && m.element !== matFilterElement) return false;
-    if (matFilterGrade !== 'all' && m.grade !== matFilterGrade) return false;
-    return true;
-  });
+  const filteredMaterials = state.materials
+    .filter((m) => {
+      if (matFilterCategory !== 'all' && m.category !== matFilterCategory) return false;
+      if (matFilterElement !== 'all' && m.element !== matFilterElement) return false;
+      if (matFilterGrade !== 'all' && m.grade !== matFilterGrade) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const gDiff = GRADE_SORT_ORDER[a.grade] - GRADE_SORT_ORDER[b.grade];
+      if (gDiff !== 0) return gDiff;
+      const cDiff = a.category.localeCompare(b.category);
+      if (cDiff !== 0) return cDiff;
+      return a.element.localeCompare(b.element);
+    });
 
   const totalCount = state.materials.reduce((a, b) => a + b.count, 0);
   const filteredCount = filteredMaterials.reduce((a, b) => a + b.count, 0);

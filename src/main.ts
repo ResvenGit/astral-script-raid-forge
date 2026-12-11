@@ -45,6 +45,7 @@ let raidMode: RaidMode = 'live';
 // 실전 레이드 상태
 let liveResult: CombatResult | null = null;
 let liveFinished = false;
+let livePendingPartyIds: string[] = [];
 let liveSpeed = 1.5;
 let lastRewards: MaterialItem[] = [];
 let lastLeveledUpNames: string[] = [];
@@ -237,7 +238,92 @@ function copyScriptsOnlyToRealState(): void {
   );
 }
 
-/** 실전 레이드 출격 — 매번 새 시드 발급, 종료 시점에 결과 공개 */
+/** 진행 중인 실전 전투가 있을 때 포기 확인 알람 */
+function confirmAbandonLiveRaidIfRunning(): boolean {
+  if (!liveResult || liveFinished) return true;
+  const ok = confirm(
+    '현재 실전 레이드 전투가 진행 중입니다.\n전투를 포기하고 이동하시겠습니까? (포기 시 보상 및 클리어 기록이 반영되지 않습니다.)'
+  );
+  if (!ok) return false;
+  if (renderer) {
+    renderer.destroy();
+    renderer = null;
+  }
+  liveResult = null;
+  liveFinished = false;
+  livePendingPartyIds = [];
+  lastRewards = [];
+  lastLeveledUpNames = [];
+  return true;
+}
+
+/** 실전 레이드 정상 종료 시 보상·XP·도감·최근 기록 확정 반영 */
+function finalizeLiveRaidResult(result: CombatResult): void {
+  const boss = BOSSES.find((b) => b.id === result.bossId) ?? BOSSES[0];
+  const partyConfigs = livePendingPartyIds
+    .map((id) => realState.roster.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+  lastRewards = [];
+  lastLeveledUpNames = [];
+
+  realState.recentRaids.unshift({
+    seed: result.seed,
+    bossId: boss.id,
+    bossName: boss.name,
+    victory: result.victory,
+    rank: result.rank,
+    durationSec: result.durationSec,
+    timestamp: Date.now(),
+  });
+  realState.recentRaids = realState.recentRaids.slice(0, 15);
+  replaySeedInput = String(result.seed);
+  replayBossId = boss.id;
+
+  if (!realState.ftueCompleted) {
+    if (realState.ftueStep === 0 && !result.victory) {
+      realState.ftueStep = 1;
+    } else if (result.victory) {
+      realState.ftueStep = 3;
+      realState.ftueCompleted = true;
+    }
+  }
+
+  if (result.victory) {
+    const prev = realState.bestiary[boss.id] ?? {
+      clears: 0,
+      bestRank: 'F' as TacticalRank,
+      bestTimeSec: null,
+      completedChallenges: [],
+      discoveredDrops: [],
+    };
+    const newChallenges = result.completedChallengeIds.filter(
+      (cid) => !prev.completedChallenges.includes(cid)
+    );
+    const rewards = generateBossRewards(boss, new SeededRNG(result.seed + prev.clears + 1), newChallenges.length);
+    mergeMaterials(realState.materials, rewards);
+    lastRewards = rewards;
+
+    for (const member of partyConfigs) {
+      if (grantXpToCharacter(member, boss.xpReward)) {
+        lastLeveledUpNames.push(member.name);
+      }
+    }
+
+    prev.clears += 1;
+    if (RANK_ORDER[result.rank] > RANK_ORDER[prev.bestRank]) prev.bestRank = result.rank;
+    if (prev.bestTimeSec === null || result.durationSec < prev.bestTimeSec) {
+      prev.bestTimeSec = result.durationSec;
+    }
+    prev.completedChallenges = Array.from(new Set([...prev.completedChallenges, ...result.completedChallengeIds]));
+    realState.bestiary[boss.id] = prev;
+  }
+
+  realState.stateRevision += 1;
+  persistSaveState(realState);
+}
+
+/** 실전 레이드 출격 — 매번 새 시드 발급, 종료 시점에 결과 및 보상 확정 */
 function launchLiveRaid(): void {
   if (simSession && !tryExitSimulation()) return;
 
@@ -262,63 +348,10 @@ function launchLiveRaid(): void {
 
   liveResult = result;
   liveFinished = false;
+  livePendingPartyIds = [...realState.activePartyIds];
   lastRewards = [];
   lastLeveledUpNames = [];
 
-  realState.recentRaids.unshift({
-    seed,
-    bossId: boss.id,
-    bossName: boss.name,
-    victory: result.victory,
-    rank: result.rank,
-    durationSec: result.durationSec,
-    timestamp: Date.now(),
-  });
-  realState.recentRaids = realState.recentRaids.slice(0, 15);
-  replaySeedInput = String(seed);
-  replayBossId = boss.id;
-
-  if (!realState.ftueCompleted) {
-    if (realState.ftueStep === 0 && !result.victory) {
-      realState.ftueStep = 1;
-    } else if (result.victory) {
-      realState.ftueStep = 3;
-      realState.ftueCompleted = true;
-    }
-  }
-
-  if (result.victory) {
-    const prev = realState.bestiary[boss.id] ?? {
-      clears: 0,
-      bestRank: 'F' as TacticalRank,
-      bestTimeSec: null,
-      completedChallenges: [],
-      discoveredDrops: [],
-    };
-    const newChallenges = result.completedChallengeIds.filter(
-      (cid) => !prev.completedChallenges.includes(cid)
-    );
-    const rewards = generateBossRewards(boss, new SeededRNG(seed + prev.clears + 1), newChallenges.length);
-    mergeMaterials(realState.materials, rewards);
-    lastRewards = rewards;
-
-    for (const member of partyConfigs) {
-      if (grantXpToCharacter(member, boss.xpReward)) {
-        lastLeveledUpNames.push(member.name);
-      }
-    }
-
-    prev.clears += 1;
-    if (RANK_ORDER[result.rank] > RANK_ORDER[prev.bestRank]) prev.bestRank = result.rank;
-    if (prev.bestTimeSec === null || result.durationSec < prev.bestTimeSec) {
-      prev.bestTimeSec = result.durationSec;
-    }
-    prev.completedChallenges = Array.from(new Set([...prev.completedChallenges, ...result.completedChallengeIds]));
-    realState.bestiary[boss.id] = prev;
-  }
-
-  realState.stateRevision += 1;
-  persistSaveState(realState);
   renderApp();
 }
 
@@ -511,7 +544,7 @@ function renderRaidTab(container: HTMLElement): void {
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
           <div>
             <div class="muted" style="font-size:0.74rem; margin-bottom:3px;">출격할 균열 보스</div>
-            <select id="boss-select">
+            <select id="boss-select" ${liveResult && !liveFinished ? 'disabled' : ''}>
               ${BOSSES.map(
                 (b) =>
                   `<option value="${b.id}" ${b.id === boss.id ? 'selected' : ''}>[T${b.tier}] ${ELEMENT_ICONS[b.element]} ${
@@ -524,9 +557,15 @@ function renderRaidTab(container: HTMLElement): void {
             출격 대원 (${partyConfigs.length}인): <strong>${partyConfigs.map((p) => p.name).join(' · ')}</strong>
           </div>
         </div>
-        <button id="btn-launch-raid" class="btn btn-primary" style="padding:10px 22px; font-size:0.94rem;">
-          ⚔️ 새 레이드 출격!
-        </button>
+        ${
+          liveResult && !liveFinished
+            ? `<button id="btn-abandon-raid" class="btn btn-danger" style="padding:10px 22px; font-size:0.94rem;">
+                🏳️ 전투 포기
+              </button>`
+            : `<button id="btn-launch-raid" class="btn btn-primary" style="padding:10px 22px; font-size:0.94rem;">
+                ⚔️ 새 레이드 출격!
+              </button>`
+        }
       </div>
     `
         : `
@@ -666,11 +705,8 @@ function renderRaidTab(container: HTMLElement): void {
     renderer = new ArenaRenderer(canvas, updateLiveHud, () => {
       if (raidMode === 'live' && liveResult && !liveFinished) {
         liveFinished = true;
-        const resBox = container.querySelector<HTMLElement>('#raid-result-container');
-        if (resBox) {
-          resBox.innerHTML = renderResultPanels(liveResult, liveResult.bossId, true);
-          bindResultButtons(resBox);
-        }
+        finalizeLiveRaidResult(liveResult);
+        renderApp();
         showToast(
           liveResult.victory
             ? `🏆 작전 성공! (${liveResult.rank}등급 · 시드 #${liveResult.seed})`
@@ -722,6 +758,7 @@ function renderRaidTab(container: HTMLElement): void {
     }
   });
   container.querySelector('#btn-mode-replay')?.addEventListener('click', () => {
+    if (!confirmAbandonLiveRaidIfRunning()) return;
     enterLiveSandbox();
   });
 
@@ -731,6 +768,11 @@ function renderRaidTab(container: HTMLElement): void {
     renderApp();
   });
   container.querySelector('#btn-launch-raid')?.addEventListener('click', launchLiveRaid);
+  container.querySelector('#btn-abandon-raid')?.addEventListener('click', () => {
+    if (!confirmAbandonLiveRaidIfRunning()) return;
+    renderApp();
+    showToast('🏳️ 진행 중인 레이드 전투를 포기했습니다.');
+  });
 
   container.querySelector('#recent-raid-select')?.addEventListener('change', (e) => {
     const val = (e.target as HTMLSelectElement).value;
@@ -862,7 +904,7 @@ function renderApp(): void {
           <div>
             <h1 class="brand-title">
               아스트라 기공단: 전술각인
-              <span class="badge badge-blue">v1.2</span>
+              <span class="badge badge-blue">v1.3</span>
               <span class="badge" title="전술 코드 본인 판별용 고유 계정 ID">${realState.accountId} · rev #${realState.stateRevision}</span>
             </h1>
             <div class="brand-sub">전술형 자동 레이드 시뮬레이터 · 샌드박스 모의전 · 100% 결정론 원소 대장간</div>
@@ -880,12 +922,19 @@ function renderApp(): void {
       ${renderSimSandboxBar()}
       ${renderFtueBanner()}
 
-      <nav class="tab-bar">
-        <button class="tab-btn ${activeTab === 'raid' ? 'active' : ''}" data-tab="raid">⚔️ 레이드 작전실</button>
-        <button class="tab-btn ${activeTab === 'roster' ? 'active' : ''}" data-tab="roster">⚡ 기공단 & 전술각인</button>
-        <button class="tab-btn ${activeTab === 'forge' ? 'active' : ''}" data-tab="forge">🔨 원소 대장간 & 해체</button>
-        <button class="tab-btn ${activeTab === 'bestiary' ? 'active' : ''}" data-tab="bestiary">📖 균열 도감 & 재료</button>
-      </nav>
+      <div class="tab-bar-wrap">
+        <nav class="tab-bar">
+          <button class="tab-btn ${activeTab === 'raid' ? 'active' : ''}" data-tab="raid">⚔️ 레이드 작전실</button>
+          <button class="tab-btn ${activeTab === 'roster' ? 'active' : ''}" data-tab="roster">⚡ 기공단 & 전술각인</button>
+          <button class="tab-btn ${activeTab === 'forge' ? 'active' : ''}" data-tab="forge">🔨 원소 대장간 & 해체</button>
+          <button class="tab-btn ${activeTab === 'bestiary' ? 'active' : ''}" data-tab="bestiary">📖 균열 도감 & 재료</button>
+        </nav>
+        <div class="element-chart-pill" title="상성 우세 시 피해 +30% / 받는 피해 -30%, 상성 열세 시 반대">
+          <span>상성</span>
+          <strong>🔥불 ▶ 🌪️바람 ▶ ⛰️땅 ▶ 💧물 ▶ 🔥불</strong>
+          <span>(±30%)</span>
+        </div>
+      </div>
 
       <main id="tab-content"></main>
     </div>
@@ -981,7 +1030,10 @@ function renderApp(): void {
 
   root.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activeTab = btn.dataset.tab as TabId;
+      const nextTab = btn.dataset.tab as TabId;
+      if (nextTab === activeTab) return;
+      if (activeTab === 'raid' && !confirmAbandonLiveRaidIfRunning()) return;
+      activeTab = nextTab;
       renderApp();
     });
   });

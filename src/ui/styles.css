@@ -145,12 +145,61 @@ body {
   color: #4c1d95;
 }
 
-/* 탭 바 */
+/* 탭 바 + 상성 상시 안내 */
+.tab-bar-wrap {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
 .tab-bar {
   display: flex;
   gap: 8px;
-  margin-bottom: 16px;
   flex-wrap: wrap;
+}
+
+.element-chart-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  font-size: 0.77rem;
+  color: var(--text-sub);
+  box-shadow: var(--shadow-sm);
+}
+
+.element-chart-pill strong {
+  color: var(--text-main);
+}
+
+/* 고정 위치 스탯 포인트 배분 박스 */
+.stat-alloc-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.stat-alloc-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stat-alloc-grid .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  line-height: 1.25;
 }
 
 .tab-btn {

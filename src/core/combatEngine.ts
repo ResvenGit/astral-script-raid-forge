@@ -264,9 +264,9 @@ export function runCombatSimulation(params: {
     let absorbed = 0;
     let remaining = incoming;
     if (target.shield > 0) {
-      absorbed = Math.min(target.shield, remaining);
-      target.shield -= absorbed;
-      remaining -= absorbed;
+      absorbed = Math.round(Math.min(target.shield, remaining));
+      target.shield = Math.max(0, Math.round(target.shield - absorbed));
+      remaining = Math.max(0, Math.round(remaining - absorbed));
     }
 
     if (isBuster) {
@@ -590,7 +590,7 @@ export function runCombatSimulation(params: {
       const shieldAmount = Math.round(unit.stats.atk * chosenSkill.power * (1 + unit.stats.healBonus) * critMult);
       const targets = chosenSkill.scope === 'aoe' ? alive : [unit];
       for (const target of targets) {
-        target.shield = Math.min(target.maxHp * 0.85, target.shield + shieldAmount);
+        target.shield = Math.round(Math.min(target.maxHp * 0.85, target.shield + shieldAmount));
       }
       unit.aggro += shieldAmount * chosenSkill.aggroMult * 0.5;
       events.push({

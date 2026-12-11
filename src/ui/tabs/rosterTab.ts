@@ -100,6 +100,9 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                       info.stats.critRate * 100
                     )}% · 쿨감 ${Math.round(info.stats.cdr * 100)}%
                   </div>
+                  <div class="muted" style="margin-top:2px; font-size:0.74rem;">
+                    투자 포인트: 체력 ${c.allocatedPoints.hp} · 공격 ${c.allocatedPoints.atk} · 방어 ${c.allocatedPoints.def} · 치명 ${c.allocatedPoints.crit} · 쿨감 ${c.allocatedPoints.cdr}
+                  </div>
                 </div>
               `;
             })
@@ -124,24 +127,34 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
           <span class="badge">전투 속성: ${ELEMENT_LABELS[effectiveElement]}</span>
         </h3>
 
-        <!-- 레벨업 미배분 포인트 -->
-        ${
-          char.pendingPoints > 0
-            ? `
-          <div class="ftue-banner" style="padding:8px 12px; margin-bottom:12px;">
-            <span>✨ 미배분 스탯 포인트: <strong>${char.pendingPoints} pt</strong></span>
-            <div style="display:flex; gap:4px; flex-wrap:wrap;">
-              ${(['hp', 'atk', 'def', 'crit', 'cdr'] as const)
-                .map(
-                  (k) =>
-                    `<button class="btn btn-sm btn-spend-pt" data-stat="${k}">+${STAT_KO_LABELS[k]}</button>`
-                )
-                .join('')}
-            </div>
+        <!-- 스탯 포인트 배분 영역 (고정 위치 · 상한 도달 시 비활성화) -->
+        <div class="stat-alloc-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-size:0.84rem; font-weight:700;">
+              ✨ 스탯 포인트 배분 (잔여: <strong style="color:${char.pendingPoints > 0 ? 'var(--accent-blue)' : 'var(--text-sub)'}">${char.pendingPoints} pt</strong>)
+            </span>
+            <span class="muted" style="font-size:0.75rem;">
+              치명타 상한 85% · 쿨감 상한 50%
+            </span>
           </div>
-        `
-            : ''
-        }
+          <div class="stat-alloc-grid">
+            ${(['hp', 'atk', 'def', 'crit', 'cdr'] as const)
+              .map((k) => {
+                const pt = char.allocatedPoints[k];
+                const isCapped = (k === 'cdr' && stats.cdr >= 0.5) || (k === 'crit' && stats.critRate >= 0.85);
+                const disabled = char.pendingPoints <= 0 || isCapped;
+                return `
+                  <button class="btn btn-sm btn-spend-pt" data-stat="${k}" ${disabled ? 'disabled' : ''} title="${
+                    isCapped ? '최대 상한에 도달하여 더 이상 투자할 수 없습니다' : `${STAT_KO_LABELS[k]} +1 투자`
+                  }">
+                    <div>+${STAT_KO_LABELS[k]}${isCapped ? ' (최대)' : ''}</div>
+                    <div style="font-size:0.72rem; opacity:0.8;">${pt}pt</div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
 
         <!-- 장비 3슬롯 -->
         <div style="margin-bottom:12px;">
