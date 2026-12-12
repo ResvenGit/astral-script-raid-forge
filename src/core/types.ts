@@ -154,8 +154,11 @@ export interface BossPatternDef {
     | 'dot_env'
     | 'silence_cc'
     | 'summon'
-    | 'aggro_reset'   // 신규 기믹: 어그로 1위 위협수치 급감 (도발/은신 대응 강제)
-    | 'heal_block';   // 신규 기믹: 파티 전원 회복 억제 -75% (정화/방벽 대응 강제)
+    | 'aggro_reset'    // 어그로 1위 위협수치 급감 (도발/은신 대응 강제)
+    | 'heal_block'     // 파티 전원 회복 억제 -75% (정화/방벽 대응 강제)
+    | 'shield_phase'   // 신규 기믹: 보스 보호막 전개 (집중 화력 파괴 요구)
+    | 'damage_reflect' // 신규 기믹: 반사 장막 (피격 시 22% 피해 반사)
+    | 'enrage_stack';  // 신규 기믹: 광폭화 중첩 (보스 공격력 영구 +12% 증가)
   firstCast: number;      // 첫 시전 시각(초)
   interval: number;       // 반복 간격(초)
   telegraphSec: number;   // 전조 경고 시간(초)
@@ -176,9 +179,21 @@ export interface BossChallengeDef {
   value: number;
 }
 
+export type BossStageGroup =
+  | 'leveling'
+  | 'endgame_special'
+  | 'endgame_gate'
+  | 'endgame_t2'
+  | 'endgame_t3'
+  | 'endgame_t4'
+  | 'endgame_final';
+
 export interface BossDef {
   id: string;
   tier: number;
+  stageGroup: BossStageGroup;
+  /** 이 보스를 해금하기 위해 1회 이상 격파해야 하는 선행 보스 ID 목록 (비어있으면 기본 해금) */
+  unlockRequiresBossIds?: string[];
   name: string;
   title: string;
   lore: string;
@@ -199,7 +214,10 @@ export interface BossDef {
     preferredElement: ElementType;
     preferredCategories: MaterialCategory[];
     epicChance: number;
+    /** 단계별 드랍 확률 가중치 (예: 육성 구간은 { low: 1.0 } 고정) */
+    gradeWeights: Partial<Record<MaterialGrade, number>>;
     dropsResetStone?: boolean; // 스탯 초기화석 확정 드랍 특수 보스 여부
+    dropsXpBooks?: number;     // 각인 경험치 서적 확정 드랍 수량
   };
 }
 
@@ -372,6 +390,8 @@ export interface SaveState {
   activePartyIds: string[];
   materials: MaterialItem[];
   statResetStones: number; // 각인 초기화석 (스탯 포인트 초기화 소모품)
+  xpBooks: number;         // 각인 경험치 서적 (Lv.10 미만 부캐 고속 육성 소모품)
+  endgameFtueSeen: boolean; // Lv.10 엔드게임 튜토리얼 확인 여부
   equipments: CraftedEquipment[];
   craftedSkills: SkillDef[];
   skillPresets: SkillPreset[];

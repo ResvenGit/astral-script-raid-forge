@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { auditBoss, buildBenchmarkParty } from './balanceAudit';
 import { decodeBlueprint, encodeBlueprint } from './blueprint';
 import { runCombatSimulation } from './combatEngine';
 import { previewEquipmentCraft, previewSkillOrbCraft, resolveCraftElement } from './crafting';
-import { BOSSES, createInitialRoster } from './data/gameData';
+import { BOSSES, createInitialRoster, MAX_LEVEL, XP_BOOK_VALUE } from './data/gameData';
 import { getElementDamageMultiplier } from './elements';
-import { computeCharacterStats, critRatingToRate, hasteToCdr } from './stats';
+import { SeededRNG } from './rng';
+import { computeCharacterStats, critRatingToRate, generateBossRewards, grantXpToCharacter, hasteToCdr } from './stats';
 
 describe('아스트라 기공단 코어 엔진 검증', () => {
   it('4대 원소 상성 (불→바람→땅→물→불) 배율 확인', () => {
@@ -188,5 +190,37 @@ describe('아스트라 기공단 코어 엔진 검증', () => {
     });
     expect(res.events.some((e) => e.message.includes('위협수치 75% 급감'))).toBe(true);
     expect(res.victory).toBe(false); // Lv.1 노장비 파티로는 T6 네메시스 격파 불가 확인
+  });
+
+  it('시즌 1 드랍 규칙 — Lv.1~9 육성 보스는 1단계(low) 재료만 100% 드랍', () => {
+    const levelingBosses = BOSSES.filter((b) => b.stageGroup === 'leveling');
+    expect(levelingBosses.length).toBe(4);
+    const rng = new SeededRNG(20261212);
+    for (const boss of levelingBosses) {
+      for (let i = 0; i < 25; i++) {
+        const drops = generateBossRewards(boss, rng, 1);
+        expect(drops.every((d) => d.grade === 'low')).toBe(true);
+      }
+    }
+  });
+
+  it('시즌 1 경험치 서적 — Lv.1 부캐를 만렙(Lv.10)까지 정상 육성 및 초과 방지', () => {
+    const char = createInitialRoster()[0];
+    expect(char.level).toBe(1);
+    for (let i = 0; i < 12; i++) {
+      grantXpToCharacter(char, XP_BOOK_VALUE);
+    }
+    expect(char.level).toBe(MAX_LEVEL);
+    expect(grantXpToCharacter(char, XP_BOOK_VALUE)).toBe(false);
+  });
+
+  it('정적 보스 감사기(auditBoss) — 아키텍트 기준 NaN 없이 정상 지표 산출', () => {
+    const architect = BOSSES.find((b) => b.id === 'architect')!;
+    const { party, equipments } = buildBenchmarkParty(10, 'epic', 'fire');
+    const report = auditBoss(architect, party, equipments);
+    expect(Number.isFinite(report.oneShotRatio)).toBe(true);
+    expect(Number.isFinite(report.sustainRatio)).toBe(true);
+    expect(report.tankMaxHp).toBeGreaterThan(0);
+    expect(report.partyEhps).toBeGreaterThan(0);
   });
 });

@@ -1056,3 +1056,17 @@ input:focus {
     margin: 0 auto;
   }
 }
+
+/* GUI 밸런스 스튜디오 반응형 2단/1단 그리드 */
+.balance-layout-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .balance-layout-grid {
+    grid-template-columns: 1fr;
+  }
+}

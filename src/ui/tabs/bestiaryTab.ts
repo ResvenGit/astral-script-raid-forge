@@ -4,20 +4,25 @@
 
 import {
   BOSSES,
+  BOSS_STAGE_GROUP_LABELS,
+  BOSS_STAGE_GROUP_ORDER,
   CATEGORY_LABELS,
   describeBossPatternEffect,
+  getBossUnlockHint,
   getMaterialDisplayName,
   GRADE_COLORS,
   GRADE_LABELS,
   GRADE_SORT_ORDER,
+  isBossUnlocked,
   MANA_TAG_LABELS,
 } from '../../core/data/gameData';
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
-import type { ElementType, MaterialCategory, MaterialGrade, SaveState } from '../../core/types';
+import type { BossStageGroup, ElementType, MaterialCategory, MaterialGrade, SaveState } from '../../core/types';
 
 let matFilterCategory: 'all' | MaterialCategory = 'all';
 let matFilterElement: 'all' | ElementType = 'all';
 let matFilterGrade: 'all' | MaterialGrade = 'all';
+let bossGroupFilter: 'all' | BossStageGroup = 'all';
 
 export function renderBestiaryTab(container: HTMLElement, state: SaveState): void {
   const filteredMaterials = state.materials
@@ -41,7 +46,11 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
   container.innerHTML = `
     <div class="panel">
       <div class="panel-title">
-        <span>📦 보유 재료 창고 (${filteredCount} / 총 ${totalCount}개) · <span class="badge badge-purple">💎 각인 초기화석 ×${state.statResetStones}</span></span>
+        <span>
+          📦 보유 재료 창고 (${filteredCount} / 총 ${totalCount}개) ·
+          <span class="badge badge-blue">📘 경험치 서적 ×${state.xpBooks}</span>
+          <span class="badge badge-purple">💎 초기화석 ×${state.statResetStones}</span>
+        </span>
         <div class="filter-bar">
           <select id="mat-filter-cat">
             <option value="all" ${matFilterCategory === 'all' ? 'selected' : ''}>전체 종류</option>
@@ -90,34 +99,63 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
     </div>
 
     <div class="panel">
-      <h3 class="panel-title">
-        <span>📖 균열 보스 도감 & 제약 챌린지 (티어 1 ~ 5)</span>
-        <span class="muted">챌린지 달성 시 보너스 재료 지급</span>
-      </h3>
+      <div class="panel-title">
+        <span>📖 균열 보스 도감 & 제약 챌린지 (총 ${BOSSES.length}체)</span>
+        <div class="filter-bar">
+          <select id="boss-group-filter">
+            <option value="all" ${bossGroupFilter === 'all' ? 'selected' : ''}>전체 구간 (${BOSSES.length}체)</option>
+            ${BOSS_STAGE_GROUP_ORDER.map((g) => {
+              const cnt = BOSSES.filter((b) => b.stageGroup === g).length;
+              return `<option value="${g}" ${bossGroupFilter === g ? 'selected' : ''}>${BOSS_STAGE_GROUP_LABELS[g]} (${cnt})</option>`;
+            }).join('')}
+          </select>
+        </div>
+      </div>
       <div class="grid-2">
-        ${BOSSES.map((boss) => {
-          const rec = state.bestiary[boss.id];
-          const clears = rec?.clears ?? 0;
-          const completed = rec?.completedChallenges ?? [];
-          return `
-            <div class="card" style="border-left: 4px solid ${boss.accentColor}">
+        ${BOSSES.filter((b) => bossGroupFilter === 'all' || b.stageGroup === bossGroupFilter)
+          .map((boss) => {
+            const rec = state.bestiary[boss.id];
+            const clears = rec?.clears ?? 0;
+            const completed = rec?.completedChallenges ?? [];
+            const gradeSummary = (['low', 'mid', 'high', 'epic'] as MaterialGrade[])
+              .filter((g) => (boss.dropBias.gradeWeights[g] ?? 0) > 0)
+              .map((g) => `${GRADE_LABELS[g]} ${Math.round((boss.dropBias.gradeWeights[g] ?? 0) * 100)}%`)
+              .join(' / ');
+            const unlocked = isBossUnlocked(boss, state.bestiary);
+            const unlockHint = getBossUnlockHint(boss, state.bestiary);
+            const stageTag = boss.dropBias.dropsXpBooks
+              ? '📘 특수·경험치서적'
+              : boss.dropBias.dropsResetStone && boss.stageGroup === 'endgame_special'
+                ? '💎 특수·초기화석'
+                : boss.stageGroup === 'endgame_gate'
+                  ? '🚪 관문 문지기'
+                  : boss.stageGroup === 'endgame_final'
+                    ? '👑 최종 도전'
+                    : `티어 ${boss.tier}`;
+            return `
+            <div class="card" style="border-left: 4px solid ${boss.accentColor}; ${unlocked ? '' : 'opacity:0.78;'}">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <div>
-                  <span class="badge">${boss.dropBias.dropsResetStone ? '💎 특수' : `티어 ${boss.tier}`} · 권장 Lv.${boss.recommendedLevel}</span>
-                  <strong style="margin-left:6px; font-size:1rem;">${ELEMENT_ICONS[boss.element]} ${boss.name}</strong>
+                  <span class="badge">${stageTag} · 권장 Lv.${boss.recommendedLevel}</span>
+                  <strong style="margin-left:6px; font-size:1rem;">${unlocked ? '' : '🔒 '}${ELEMENT_ICONS[boss.element]} ${boss.name}</strong>
                 </div>
                 <span class="badge badge-gold">
-                  ${clears > 0 ? `최고 ${rec.bestRank}등급 · ${clears}회 격파` : '미격파'}
+                  ${clears > 0 ? `최고 ${rec.bestRank}등급 · ${clears}회 격파` : unlocked ? '미격파' : '잠김'}
                 </span>
               </div>
+              ${
+                !unlocked && unlockHint
+                  ? `<div style="margin:6px 0; padding:5px 8px; border-radius:7px; background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; font-size:0.78rem; font-weight:600;">${unlockHint}</div>`
+                  : ''
+              }
               <div class="muted" style="margin:6px 0;">${boss.lore}</div>
               <div style="font-size:0.8rem; color:var(--text-main); margin-bottom:8px;">
                 HP ${boss.hp} · ATK ${boss.atk} · DEF ${boss.def} · 목표 ${boss.targetTimeSec}초<br/>
-                드랍 편향: <strong style="color:${ELEMENT_COLORS[boss.dropBias.preferredElement]}">${
+                드랍 등급: <strong>${gradeSummary}</strong> · 편향: <strong style="color:${ELEMENT_COLORS[boss.dropBias.preferredElement]}">${
                   ELEMENT_LABELS[boss.dropBias.preferredElement]
-                }</strong> · ${boss.dropBias.preferredCategories.map((c) => CATEGORY_LABELS[c]).join(', ')}
-                ${boss.dropBias.epicChance > 0 ? ' · <strong style="color:var(--accent-gold)">4단계 재료 드랍 가능</strong>' : ''}
-                ${boss.dropBias.dropsResetStone ? ' · <strong style="color:var(--accent-purple)">💎 각인 초기화석 확정 드랍</strong>' : ''}<br/>
+                }</strong> (${boss.dropBias.preferredCategories.map((c) => CATEGORY_LABELS[c]).join(', ')})
+                ${boss.dropBias.dropsXpBooks ? `<br/><strong style="color:var(--accent-blue)">📘 각인 경험치 서적 ×${boss.dropBias.dropsXpBooks} 확정 드랍</strong>` : ''}
+                ${boss.dropBias.dropsResetStone ? `<br/><strong style="color:var(--accent-purple)">💎 각인 초기화석 ×1 확정 드랍</strong>` : ''}<br/>
                 <span class="muted">드랍 마력재(스킬): ${
                   boss.dropBias.preferredCategories.includes('mana')
                     ? '⭐ 마력재 고확률 드랍 (전 태그 · #광역 포함)'
@@ -178,6 +216,10 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
     matFilterCategory = 'all';
     matFilterElement = 'all';
     matFilterGrade = 'all';
+    renderBestiaryTab(container, state);
+  });
+  container.querySelector('#boss-group-filter')?.addEventListener('change', (e) => {
+    bossGroupFilter = (e.target as HTMLSelectElement).value as 'all' | BossStageGroup;
     renderBestiaryTab(container, state);
   });
 }

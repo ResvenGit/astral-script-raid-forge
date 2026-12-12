@@ -14,6 +14,7 @@ import {
   CATEGORY_LABELS,
   EQUIPMENT_RECIPES,
   formatStatBlockKo,
+  getEquipmentGradeLabel,
   getMaterialDisplayName,
   GRADE_LABELS,
   GRADE_MULT,
@@ -30,6 +31,8 @@ import { helpButtonHtml } from '../helpTip';
 import type {
   ElementType,
   EquipmentSlot,
+  ManaTag,
+  MaterialCategory,
   MaterialItem,
   SaveState,
   SkillScope,
@@ -60,6 +63,11 @@ let eqFilterUnequippedOnly = false;
 let orbFilterTag: 'all' | SkillTag = 'all';
 let orbFilterElement: 'all' | ElementType = 'all';
 let orbFilterScope: 'all' | SkillScope = 'all';
+
+// 재료 연금 변환 상태 (3개 투입 → 원하는 카테고리 2개 획득, 33% 교환 손실)
+let alchemySrcIdx = -1;
+let alchemyTargetCat: MaterialCategory = 'leather';
+let alchemyTargetManaTag: ManaTag = 'damage';
 
 const ELEMENT_SORT_ORDER: Record<ElementType, number> = {
   fire: 0,
@@ -396,6 +404,90 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
       </div>
     </div>
 
+    <!-- ⚗️ 재료 연금 변환 (3개 → 원하는 종류 2개 · 교환 손실 33%) -->
+    ${(() => {
+      const eligibleSources = state.materials
+        .map((m, idx) => ({ m, idx }))
+        .filter(({ m }) => m.count >= 3)
+        .sort((a, b) => compareMaterials(a.m, b.m));
+      if (alchemySrcIdx >= 0 && (!state.materials[alchemySrcIdx] || state.materials[alchemySrcIdx].count < 3)) {
+        alchemySrcIdx = -1;
+      }
+      const srcMat = alchemySrcIdx >= 0 ? state.materials[alchemySrcIdx] : null;
+      const canConvert =
+        srcMat !== null &&
+        (srcMat.category !== alchemyTargetCat ||
+          (alchemyTargetCat === 'mana' && srcMat.manaTag !== alchemyTargetManaTag));
+      const previewTargetName = srcMat
+        ? `${ELEMENT_ICONS[srcMat.element]} [${GRADE_LABELS[srcMat.grade]}] ${ELEMENT_LABELS[srcMat.element]} ${getMaterialDisplayName(
+            alchemyTargetCat,
+            srcMat.grade
+          )}${alchemyTargetCat === 'mana' ? ` [${MANA_TAG_LABELS[alchemyTargetManaTag]}]` : ''} ×2`
+        : '투입 재료를 먼저 선택하세요';
+
+      return `
+        <div class="panel">
+          <div class="panel-title">
+            <span>⚗️ 재료 연금 변환 (3개 투입 → 원하는 종류 2개 획득)</span>
+            <span class="badge badge-gold">교환 손실 33% · 등급/속성 유지</span>
+          </div>
+          <div class="muted" style="font-size:0.78rem; margin-bottom:10px;">
+            특정 종류 재료가 남을 때 <strong>3개</strong>를 투입해 같은 등급·같은 속성의 원하는 종류 재료 <strong>2개</strong>로 변환합니다.
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:8px; align-items:end; margin-bottom:10px;">
+            <div>
+              <div class="muted" style="font-size:0.74rem; margin-bottom:3px;">1. 투입할 재료 (3개 이상 보유분)</div>
+              <select id="alchemy-src-select" style="width:100%;">
+                <option value="-1">-- 3개 이상 보유 재료 선택 (${eligibleSources.length}종) --</option>
+                ${eligibleSources
+                  .map(
+                    ({ m, idx }) =>
+                      `<option value="${idx}" ${idx === alchemySrcIdx ? 'selected' : ''}>${formatMaterialLabel(m, m.count)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            <div>
+              <div class="muted" style="font-size:0.74rem; margin-bottom:3px;">2. 받을 재료 종류 (×2개)</div>
+              <select id="alchemy-target-cat" style="width:100%;">
+                ${(Object.keys(CATEGORY_LABELS) as MaterialCategory[])
+                  .map(
+                    (c) =>
+                      `<option value="${c}" ${alchemyTargetCat === c ? 'selected' : ''}>${CATEGORY_LABELS[c]}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            ${
+              alchemyTargetCat === 'mana'
+                ? `
+              <div>
+                <div class="muted" style="font-size:0.74rem; margin-bottom:3px;">3. 마력재 스킬 태그</div>
+                <select id="alchemy-target-mana" style="width:100%;">
+                  ${(Object.keys(MANA_TAG_LABELS) as ManaTag[])
+                    .map(
+                      (tag) =>
+                        `<option value="${tag}" ${alchemyTargetManaTag === tag ? 'selected' : ''}>${MANA_TAG_LABELS[tag]}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+            `
+                : ''
+            }
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:#f8fafc; border:1px solid var(--border); border-radius:9px;">
+            <div style="font-size:0.8rem;">
+              <span class="muted">변환 결과:</span> <strong>${previewTargetName}</strong>
+            </div>
+            <button id="btn-run-alchemy" class="btn btn-primary btn-sm" ${canConvert ? '' : 'disabled'}>
+              ⚗️ 3개 투입 → 2개 변환
+            </button>
+          </div>
+        </div>
+      `;
+    })()}
+
     <!-- 제작 완료 장비 (분리 · 필터 · 2줄 스크롤) -->
     <div class="panel">
       <div class="panel-title">
@@ -434,7 +526,7 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
                   return `
                     <div class="card ${eq.isMasterwork ? 'masterwork' : ''}">
                       <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
-                        <strong style="font-size:0.88rem; color:${eq.isMasterwork ? '#b45309' : 'var(--text-main)'}">${eq.name}</strong>
+                        <strong style="font-size:0.88rem; color:${eq.isMasterwork ? '#b45309' : 'var(--text-main)'}">${getEquipmentGradeLabel(eq.ingredients)} ${eq.name}</strong>
                         <span class="badge" style="color:${ELEMENT_COLORS[eq.element]};">${ELEMENT_ICONS[eq.element]} ${slotLabel}</span>
                       </div>
                       <div class="muted" style="margin:6px 0; font-size:0.78rem;">
@@ -642,6 +734,43 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
     if (orb.isMasterwork) sfx.playMasterwork();
     else sfx.playHeal();
     ctx.onSaveAndRender(orb.isMasterwork ? `✨ 명작 구슬! ${orb.name} 완성!` : `🔮 ${orb.name} 완성!`);
+  });
+
+  // 재료 연금 변환 이벤트 (3개 → 2개)
+  container.querySelector('#alchemy-src-select')?.addEventListener('change', (e) => {
+    alchemySrcIdx = Number((e.target as HTMLSelectElement).value);
+    renderForgeTab(container, ctx);
+  });
+  container.querySelector('#alchemy-target-cat')?.addEventListener('change', (e) => {
+    alchemyTargetCat = (e.target as HTMLSelectElement).value as MaterialCategory;
+    renderForgeTab(container, ctx);
+  });
+  container.querySelector('#alchemy-target-mana')?.addEventListener('change', (e) => {
+    alchemyTargetManaTag = (e.target as HTMLSelectElement).value as ManaTag;
+    renderForgeTab(container, ctx);
+  });
+  container.querySelector('#btn-run-alchemy')?.addEventListener('click', () => {
+    if (alchemySrcIdx < 0) return;
+    const src = state.materials[alchemySrcIdx];
+    if (!src || src.count < 3) return;
+    src.count -= 3;
+    const created: MaterialItem = {
+      category: alchemyTargetCat,
+      element: src.element,
+      grade: src.grade,
+      count: 2,
+      ...(alchemyTargetCat === 'mana' ? { manaTag: alchemyTargetManaTag } : {}),
+    };
+    state.materials = state.materials.filter((m) => m.count > 0);
+    mergeMaterials(state.materials, [created]);
+    alchemySrcIdx = -1;
+    sfx.playHeal();
+    ctx.onSaveAndRender(
+      `⚗️ 연금 변환 완료! ${ELEMENT_ICONS[created.element]} [${GRADE_LABELS[created.grade]}] ${getMaterialDisplayName(
+        created.category,
+        created.grade
+      )} ×2 획득`
+    );
   });
 
   // 장비 필터 이벤트

@@ -6,14 +6,18 @@ import { encodeBlueprint } from '../../core/blueprint';
 import {
   BASE_SKILLS,
   CONDITION_LABELS,
+  getEquipmentGradeLabel,
+  MAX_LEVEL,
   POINT_VALUES,
   SKILL_TAG_DESCRIPTIONS,
   SKILL_TAG_LABELS,
+  XP_BOOK_VALUE,
 } from '../../core/data/gameData';
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
 import {
   computeCharacterStats,
   critRatingToRate,
+  grantXpToCharacter,
   hasteToCdr,
   resolveSkill,
   xpNeededForLevel,
@@ -166,16 +170,26 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
               ✨ 스탯 포인트 배분 (잔여: <strong style="color:${char.pendingPoints > 0 ? 'var(--accent-blue)' : 'var(--text-sub)'}">${char.pendingPoints} pt</strong>)
               ${helpButtonHtml('stat_formula')}
             </span>
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span class="muted" style="font-size:0.74rem;" title="치명타 = 5%+80%×R/(R+120), 쿨감 = H/(H+100)">
                 치명 ${(stats.critRate * 100).toFixed(1)}% (R${stats.critRating}) · 쿨감 ${(stats.cdr * 100).toFixed(1)}% (가속${stats.haste})
               </span>
+              <button id="btn-use-xp-book" class="btn btn-sm" ${
+                state.xpBooks <= 0 || char.level >= MAX_LEVEL ? 'disabled' : ''
+              } title="각인 경험치 서적 1권을 사용해 +${XP_BOOK_VALUE} XP를 즉시 지급합니다 (Lv.10 특수 보스 '기억의 서고지기' 격파 시 획득)">
+                📘 1권 (+${XP_BOOK_VALUE}XP · 보유 ${state.xpBooks})
+              </button>
+              <button id="btn-use-xp-book-max" class="btn btn-sm" ${
+                state.xpBooks <= 0 || char.level >= MAX_LEVEL ? 'disabled' : ''
+              } title="Lv.10 만렙에 필요한 경험치 서적을 한 번에 사용합니다 (보유 부족 시 도달 가능 레벨 안내)">
+                📘 만렙까지 일괄
+              </button>
               <button id="btn-reset-char-stats" class="btn btn-sm" ${
                 state.statResetStones <= 0 ||
                 Object.values(char.allocatedPoints).reduce((a, b) => a + b, 0) === 0
                   ? 'disabled'
                   : ''
-              } title="각인 초기화석 1개를 소모해 이 캐릭터의 투자 포인트를 전액 회수합니다 (망각의 감시자 레테 격파 시 획득)">
+              } title="각인 초기화석 1개를 소모해 이 캐릭터의 투자 포인트를 전액 회수합니다 (Lv.10 특수 보스 '망각의 감시자 레테' 격파 시 획득)">
                 💎 스탯 초기화 (보유 ${state.statResetStones}개)
               </button>
             </div>
@@ -229,7 +243,7 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                           const wearerTag = wearer ? ` (${wearer.name} 착용 중)` : '';
                           return `<option value="${e.id}" ${char.equipment[slot] === e.id ? 'selected' : ''}>${
                             ELEMENT_ICONS[e.element]
-                          } ${e.name}${wearerTag}</option>`;
+                          } ${getEquipmentGradeLabel(e.ingredients)} ${e.name}${wearerTag}</option>`;
                         })
                         .join('')}
                     </select>
@@ -428,6 +442,56 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
     char.pendingPoints += totalAllocated;
     char.allocatedPoints = { hp: 0, pAtk: 0, mAtk: 0, def: 0, crit: 0, cdr: 0 };
     ctx.onSaveAndRender(`💎 ${char.name}의 스탯 ${totalAllocated}pt가 초기화되었습니다! (잔여 초기화석 ${state.statResetStones}개)`);
+  });
+
+  // ── 각인 경험치 서적 사용 (1권 / 만렙까지 일괄) ───────────────────────
+  container.querySelector('#btn-use-xp-book')?.addEventListener('click', () => {
+    if (state.xpBooks <= 0 || char.level >= MAX_LEVEL) return;
+    const prevLv = char.level;
+    state.xpBooks -= 1;
+    grantXpToCharacter(char, XP_BOOK_VALUE);
+    const lvMsg = char.level > prevLv ? ` → 🎉 Lv.${char.level} 달성!` : '';
+    ctx.onSaveAndRender(
+      `📘 ${char.name}에게 경험치 서적 1권을 사용했습니다 (+${XP_BOOK_VALUE} XP${lvMsg}, 잔여 ${state.xpBooks}권)`
+    );
+  });
+
+  container.querySelector('#btn-use-xp-book-max')?.addEventListener('click', () => {
+    if (state.xpBooks <= 0 || char.level >= MAX_LEVEL) return;
+    // 만렙(Lv.10)까지 필요한 총 XP 및 서적 권수 계산
+    let remXp = xpNeededForLevel(char.level) - char.xp;
+    for (let lv = char.level + 1; lv < MAX_LEVEL; lv++) {
+      remXp += xpNeededForLevel(lv);
+    }
+    const neededBooks = Math.max(1, Math.ceil(remXp / XP_BOOK_VALUE));
+
+    if (state.xpBooks < neededBooks) {
+      // 보유량으로 도달 가능한 예상 레벨 시뮬레이션
+      let simLv = char.level;
+      let simXp = char.xp + state.xpBooks * XP_BOOK_VALUE;
+      while (simLv < MAX_LEVEL && simXp >= xpNeededForLevel(simLv)) {
+        simXp -= xpNeededForLevel(simLv);
+        simLv += 1;
+      }
+      const shortage = neededBooks - state.xpBooks;
+      const ok = confirm(
+        `📘 만렙(Lv.${MAX_LEVEL})까지 경험치 서적 ${neededBooks}권이 필요하지만 현재 ${state.xpBooks}권만 보유 중입니다 (${shortage}권 부족).\n\n보유한 ${state.xpBooks}권을 모두 사용하면 Lv.${char.level} → Lv.${simLv}까지 성장합니다.\n보유 서적을 모두 사용하시겠습니까?`
+      );
+      if (!ok) return;
+      const used = state.xpBooks;
+      state.xpBooks = 0;
+      grantXpToCharacter(char, used * XP_BOOK_VALUE);
+      ctx.onSaveAndRender(
+        `📘 보유 서적 ${used}권을 모두 사용해 ${char.name}이(가) Lv.${char.level}까지 성장했습니다! (만렙까지 ${shortage}권 추가 필요)`
+      );
+      return;
+    }
+
+    state.xpBooks -= neededBooks;
+    grantXpToCharacter(char, neededBooks * XP_BOOK_VALUE);
+    ctx.onSaveAndRender(
+      `🎉 경험치 서적 ${neededBooks}권 일괄 사용! ${char.name}이(가) 만렙(Lv.${MAX_LEVEL})에 도달했습니다! (잔여 ${state.xpBooks}권)`
+    );
   });
 
   // ── 대원 영입 / 이름 변경 / 방출 ─────────────────────────────────

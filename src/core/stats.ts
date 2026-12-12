@@ -159,25 +159,31 @@ export function generateBossRewards(
   const drops: MaterialItem[] = [];
 
   for (let i = 0; i < dropCount; i++) {
-    const category = rng.chance(0.55)
+    const category = rng.chance(0.4)
       ? rng.pick(boss.dropBias.preferredCategories)
       : rng.pick(ALL_CATEGORIES);
 
     const element: ElementType =
-      rng.chance(0.5) && boss.dropBias.preferredElement !== 'none'
+      rng.chance(0.62) && boss.dropBias.preferredElement !== 'none'
         ? boss.dropBias.preferredElement
         : rng.pick(ALL_ELEMENTS);
 
+    // 단계별 드랍 가중치(gradeWeights) 기반으로 결정 (Lv.1~9 보스는 1단계만 100% 드랍)
+    const weights = boss.dropBias.gradeWeights;
+    const entries: Array<[MaterialGrade, number]> = (['low', 'mid', 'high', 'epic'] as MaterialGrade[])
+      .map((g) => [g, weights[g] ?? 0] as [MaterialGrade, number])
+      .filter(([, w]) => w > 0);
+    const totalW = entries.reduce((sum, [, w]) => sum + w, 0);
     let grade: MaterialGrade = 'low';
-    const r = rng.next();
-    if (boss.dropBias.epicChance > 0 && r < boss.dropBias.epicChance) {
-      grade = 'epic';
-    } else if (r < boss.dropBias.epicChance + 0.08 * boss.tier) {
-      grade = 'high';
-    } else if (r < boss.dropBias.epicChance + 0.22 * boss.tier) {
-      grade = 'mid';
-    } else {
-      grade = 'low';
+    if (totalW > 0) {
+      let roll = rng.next() * totalW;
+      for (const [g, w] of entries) {
+        roll -= w;
+        if (roll <= 0) {
+          grade = g;
+          break;
+        }
+      }
     }
 
     const item: MaterialItem = {

@@ -10,8 +10,13 @@ import { runCombatSimulation } from './core/combatEngine';
 import {
   BASE_SKILLS,
   BOSSES,
+  BOSS_STAGE_GROUP_LABELS,
+  BOSS_STAGE_GROUP_ORDER,
+  getBossUnlockHint,
   getMaterialDisplayName,
   GRADE_LABELS,
+  isBossUnlocked,
+  MAX_LEVEL,
 } from './core/data/gameData';
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from './core/elements';
 import { generateRandomSeed, SeededRNG } from './core/rng';
@@ -50,7 +55,10 @@ let livePendingPartyIds: string[] = [];
 let liveSpeed = 1;
 let lastRewards: MaterialItem[] = [];
 let lastResetStoneDropped = false;
+let lastXpBooksDropped = 0;
 let lastLeveledUpNames: string[] = [];
+let batchRepeatCount = 5;
+let lastBatchSummaryText = '';
 
 // 전술 시뮬레이션(모의전) 상태
 let replayResult: CombatResult | null = null;
@@ -199,6 +207,7 @@ function commitSandboxToRealState(): void {
   realState.activePartyIds = [...w.activePartyIds];
   realState.materials = cloneState(w.materials);
   realState.statResetStones = w.statResetStones;
+  realState.xpBooks = w.xpBooks;
   realState.equipments = cloneState(w.equipments);
   realState.craftedSkills = cloneState(w.craftedSkills);
   realState.skillPresets = cloneState(w.skillPresets);
@@ -259,6 +268,7 @@ function confirmAbandonLiveRaidIfRunning(): boolean {
   livePendingPartyIds = [];
   lastRewards = [];
   lastResetStoneDropped = false;
+  lastXpBooksDropped = 0;
   lastLeveledUpNames = [];
   return true;
 }
@@ -272,6 +282,7 @@ function finalizeLiveRaidResult(result: CombatResult): void {
 
   lastRewards = [];
   lastResetStoneDropped = false;
+  lastXpBooksDropped = 0;
   lastLeveledUpNames = [];
 
   realState.recentRaids.unshift({
@@ -322,6 +333,10 @@ function finalizeLiveRaidResult(result: CombatResult): void {
       realState.statResetStones += 1;
       lastResetStoneDropped = true;
     }
+    if (boss.dropBias.dropsXpBooks && boss.dropBias.dropsXpBooks > 0) {
+      realState.xpBooks += boss.dropBias.dropsXpBooks;
+      lastXpBooksDropped = boss.dropBias.dropsXpBooks;
+    }
 
     for (const member of partyConfigs) {
       if (grantXpToCharacter(member, boss.xpReward)) {
@@ -370,9 +385,83 @@ function launchLiveRaid(): void {
   livePendingPartyIds = [...realState.activePartyIds];
   lastRewards = [];
   lastResetStoneDropped = false;
+  lastXpBooksDropped = 0;
   lastLeveledUpNames = [];
+  lastBatchSummaryText = '';
 
   renderApp();
+}
+
+/** 1회 이상 격파한 보스 대상 최대 10회 연속 자동 클리어(파밍) */
+function launchBatchLiveRaid(repeatCount: number): void {
+  if (simSession && !tryExitSimulation()) return;
+  const boss = BOSSES.find((b) => b.id === realState.selectedBossId) ?? BOSSES[0];
+  if (!isBossUnlocked(boss, realState.bestiary)) {
+    showToast(getBossUnlockHint(boss, realState.bestiary) || '🔒 아직 해금되지 않은 보스입니다.');
+    return;
+  }
+  if ((realState.bestiary[boss.id]?.clears ?? 0) < 1) {
+    showToast('⚠️ 연속 파밍은 1회 이상 격파한 보스에서만 사용할 수 있습니다.');
+    return;
+  }
+  const partyConfigs = realState.activePartyIds
+    .map((id) => realState.roster.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  if (partyConfigs.length === 0) {
+    showToast('⚠️ 최소 1명 이상의 출격 대원을 편성하세요.');
+    return;
+  }
+
+  const runs = Math.min(10, Math.max(2, repeatCount));
+  let wins = 0;
+  let stoppedOnDefeat = false;
+  let totalXp = 0;
+  let totalResetStones = 0;
+  let totalXpBooks = 0;
+  const aggRewards: MaterialItem[] = [];
+  const aggLeveledUp = new Set<string>();
+  let finalResult: CombatResult | null = null;
+
+  for (let i = 0; i < runs; i++) {
+    const seed = generateRandomSeed();
+    const res = runCombatSimulation({
+      boss,
+      partyConfigs,
+      equipments: realState.equipments,
+      craftedSkills: realState.craftedSkills,
+      seed,
+    });
+    finalResult = res;
+    livePendingPartyIds = [...realState.activePartyIds];
+    finalizeLiveRaidResult(res);
+
+    if (res.victory) {
+      wins++;
+      totalXp += boss.xpReward;
+      if (lastResetStoneDropped) totalResetStones += 1;
+      totalXpBooks += lastXpBooksDropped;
+      mergeMaterials(aggRewards, lastRewards);
+      for (const name of lastLeveledUpNames) aggLeveledUp.add(name);
+    } else {
+      stoppedOnDefeat = true;
+      break;
+    }
+  }
+
+  liveResult = finalResult;
+  liveFinished = true;
+  lastRewards = aggRewards;
+  lastResetStoneDropped = totalResetStones > 0;
+  lastXpBooksDropped = totalXpBooks;
+  lastLeveledUpNames = Array.from(aggLeveledUp);
+  lastBatchSummaryText = `🔁 연속 파밍 결과: ${wins}/${runs}회 승리${
+    stoppedOnDefeat ? ' (패배 발생으로 중단)' : ' (전승 완료!)'
+  } · 총 +${totalXp} XP · 재료 ${aggRewards.reduce((a, b) => a + b.count, 0)}개 획득${
+    totalXpBooks > 0 ? ` · 📘경험치서적 +${totalXpBooks}` : ''
+  }${totalResetStones > 0 ? ` · 💎초기화석 +${totalResetStones}` : ''}`;
+
+  renderApp();
+  showToast(lastBatchSummaryText);
 }
 
 /** 현재 샌드박스 상태로 시드 고정 모의전 실행 */
@@ -489,11 +578,18 @@ function renderResultPanels(res: CombatResult, bossId: string, isLiveMode: boole
           isLiveMode && lastRewards.length > 0
             ? `
           <div class="reward-box">
+            ${
+              lastBatchSummaryText
+                ? `<div style="font-size:0.84rem; color:#1d4ed8; font-weight:700; margin-bottom:6px;">${lastBatchSummaryText}</div>`
+                : ''
+            }
             <strong>🎁 전리품 획득 (+${boss.xpReward} XP${
                 lastLeveledUpNames.length ? ` · 🎉 레벨업: ${lastLeveledUpNames.join(', ')}` : ''
               })</strong>
             <div class="muted" style="margin-top:4px;">
-              ${lastResetStoneDropped ? '<strong>💎 [특수] 각인 초기화석 +1</strong> · ' : ''}${lastRewards
+              ${lastXpBooksDropped > 0 ? `<strong>📘 [특수] 각인 경험치 서적 +${lastXpBooksDropped}</strong> · ` : ''}${
+                lastResetStoneDropped ? '<strong>💎 [특수] 각인 초기화석 +1</strong> · ' : ''
+              }${lastRewards
                 .map(
                   (m) =>
                     `${ELEMENT_ICONS[m.element]}[${GRADE_LABELS[m.grade]}] ${getMaterialDisplayName(m.category, m.grade)}`
@@ -545,6 +641,39 @@ function renderResultPanels(res: CombatResult, bossId: string, isLiveMode: boole
   `;
 }
 
+function renderBossOptionsHtml(selectedId: string, compact = false): string {
+  return BOSS_STAGE_GROUP_ORDER.map((group) => {
+    const groupBosses = BOSSES.filter((b) => b.stageGroup === group);
+    if (groupBosses.length === 0) return '';
+    return `
+      <optgroup label="${BOSS_STAGE_GROUP_LABELS[group]}">
+        ${groupBosses
+          .map((b) => {
+            const unlocked = isBossUnlocked(b, realState.bestiary);
+            const clears = realState.bestiary[b.id]?.clears ?? 0;
+            const tag = b.dropBias.dropsXpBooks
+              ? '특수·경험치서적'
+              : b.dropBias.dropsResetStone && b.stageGroup === 'endgame_special'
+                ? '특수·초기화석'
+                : b.stageGroup === 'endgame_gate'
+                  ? '문지기'
+                  : b.stageGroup === 'endgame_final'
+                    ? '최종 도전'
+                    : `T${b.tier}`;
+            const lockPrefix = unlocked ? (clears > 0 ? '✅ ' : '') : '🔒 ';
+            const label = compact
+              ? `${lockPrefix}[${tag}] ${ELEMENT_ICONS[b.element]} ${b.name}`
+              : `${lockPrefix}[${tag}] ${ELEMENT_ICONS[b.element]} ${b.name} (권장 Lv.${b.recommendedLevel})`;
+            return `<option value="${b.id}" ${b.id === selectedId ? 'selected' : ''} ${
+              !unlocked ? 'disabled' : ''
+            }>${label}</option>`;
+          })
+          .join('')}
+      </optgroup>
+    `;
+  }).join('');
+}
+
 function renderRaidTab(container: HTMLElement): void {
   const isLive = raidMode === 'live' && !simSession;
   const active = getActiveState();
@@ -581,12 +710,7 @@ function renderRaidTab(container: HTMLElement): void {
           <div>
             <div class="muted" style="font-size:0.74rem; margin-bottom:3px;">출격할 균열 보스</div>
             <select id="boss-select" ${liveResult && !liveFinished ? 'disabled' : ''}>
-              ${BOSSES.map(
-                (b) =>
-                  `<option value="${b.id}" ${b.id === boss.id ? 'selected' : ''}>[${
-                    b.dropBias.dropsResetStone ? '특수·초기화석' : `T${b.tier}`
-                  }] ${ELEMENT_ICONS[b.element]} ${b.name} (권장 Lv.${b.recommendedLevel})</option>`
-              ).join('')}
+              ${renderBossOptionsHtml(boss.id, false)}
             </select>
           </div>
           <div class="muted">
@@ -598,9 +722,23 @@ function renderRaidTab(container: HTMLElement): void {
             ? `<button id="btn-abandon-raid" class="btn btn-danger" style="padding:10px 22px; font-size:0.94rem;">
                 🏳️ 전투 포기
               </button>`
-            : `<button id="btn-launch-raid" class="btn btn-primary" style="padding:10px 22px; font-size:0.94rem;">
-                ⚔️ 새 레이드 출격!
-              </button>`
+            : `<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${
+                  (realState.bestiary[boss.id]?.clears ?? 0) >= 1
+                    ? `<select id="batch-repeat-select" title="1회 이상 격파한 보스는 최대 10회 연속 자동 파밍 가능">
+                        ${[2, 3, 5, 10]
+                          .map((n) => `<option value="${n}" ${batchRepeatCount === n ? 'selected' : ''}>${n}회 연속</option>`)
+                          .join('')}
+                      </select>
+                      <button id="btn-batch-raid" class="btn btn-replay-accent" style="padding:10px 14px; font-size:0.88rem;">
+                        🔁 연속 파밍
+                      </button>`
+                    : ''
+                }
+                <button id="btn-launch-raid" class="btn btn-primary" style="padding:10px 22px; font-size:0.94rem;">
+                  ⚔️ 새 레이드 출격!
+                </button>
+              </div>`
         }
       </div>
     `
@@ -622,10 +760,7 @@ function renderRaidTab(container: HTMLElement): void {
           <div>
             <div class="muted" style="font-size:0.74rem; margin-bottom:3px;">모의전 대상 보스</div>
             <select id="replay-boss-select">
-              ${BOSSES.map(
-                (b) =>
-                  `<option value="${b.id}" ${b.id === replayBossId ? 'selected' : ''}>[T${b.tier}] ${b.name}</option>`
-              ).join('')}
+              ${renderBossOptionsHtml(replayBossId, true)}
             </select>
           </div>
           <div>
@@ -671,7 +806,7 @@ function renderRaidTab(container: HTMLElement): void {
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="badge badge-blue">${liveFinished ? '실전 종료' : '실전 진행 중'} · 시드 #${activeRes.seed}</span>
               <div style="display:flex; gap:6px;">
-                ${[1, 2]
+                ${((realState.bestiary[boss.id]?.clears ?? 0) >= 1 ? [1, 2, 10] : [1, 2])
                   .map(
                     (spd) =>
                       `<button class="btn btn-sm btn-speed ${activeSpeed === spd ? 'btn-primary' : ''}" data-spd="${spd}">${spd}x</button>`
@@ -805,6 +940,12 @@ function renderRaidTab(container: HTMLElement): void {
     renderApp();
   });
   container.querySelector('#btn-launch-raid')?.addEventListener('click', launchLiveRaid);
+  container.querySelector('#batch-repeat-select')?.addEventListener('change', (e) => {
+    batchRepeatCount = Number((e.target as HTMLSelectElement).value);
+  });
+  container.querySelector('#btn-batch-raid')?.addEventListener('click', () => {
+    launchBatchLiveRaid(batchRepeatCount);
+  });
   container.querySelector('#btn-abandon-raid')?.addEventListener('click', () => {
     if (!confirmAbandonLiveRaidIfRunning()) return;
     renderApp();
@@ -924,6 +1065,23 @@ function renderFtueBanner(): string {
   `;
 }
 
+function renderEndgameFtueBanner(): string {
+  if (realState.endgameFtueSeen || simSession) return '';
+  const hasMaxLevel = realState.roster.some((c) => c.level >= MAX_LEVEL);
+  if (!hasMaxLevel) return '';
+  return `
+    <div class="ftue-banner" style="background:linear-gradient(90deg, #eff6ff, #f5f3ff); border-color:#818cf8;">
+      <div>
+        <strong>🏆 [시즌 1 만렙(Lv.10) 엔드게임 해금!]</strong>
+        이제 Lv.10 특수 보스(<strong>기억의 서고지기</strong>: 부캐용 📘경험치 서적 / <strong>레테</strong>: 💎스탯 초기화석)와
+        <strong>2 → 3 → 4단계 원소 파밍 사다리(🔥불 ▶ 🌪️바람 ▶ ⛰️땅 ▶ 💧물)</strong>가 열렸습니다!
+        앞 보스에서 파밍한 속성 장비로 다음 보스를 상성 우위로 공략하고, 4단계 풀장비로 최종 보스 <strong>아키텍트</strong>에 도전하세요.
+      </div>
+      <button id="btn-dismiss-endgame-ftue" class="btn btn-primary btn-sm">이해했어요</button>
+    </div>
+  `;
+}
+
 function renderApp(): void {
   const root = document.querySelector<HTMLElement>('#app')!;
   if (renderer && activeTab !== 'raid') {
@@ -941,7 +1099,7 @@ function renderApp(): void {
           <div>
             <h1 class="brand-title">
               아스트라 기공단: 전술각인
-              <span class="badge badge-blue">v1.5</span>
+              <span class="badge badge-blue">v1.6</span>
             </h1>
           </div>
         </div>
@@ -956,6 +1114,7 @@ function renderApp(): void {
 
       ${renderSimSandboxBar()}
       ${renderFtueBanner()}
+      ${renderEndgameFtueBanner()}
 
       <div class="tab-bar-wrap">
         <nav class="tab-bar">
@@ -1060,6 +1219,12 @@ function renderApp(): void {
 
   root.querySelector('#btn-skip-ftue')?.addEventListener('click', () => {
     realState.ftueCompleted = true;
+    persistSaveState(realState);
+    renderApp();
+  });
+
+  root.querySelector('#btn-dismiss-endgame-ftue')?.addEventListener('click', () => {
+    realState.endgameFtueSeen = true;
     persistSaveState(realState);
     renderApp();
   });

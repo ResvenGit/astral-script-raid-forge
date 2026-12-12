@@ -133,7 +133,11 @@ export function runCombatSimulation(params: {
 
   let bossHp = boss.hp;
   const bossMaxHp = boss.hp;
+  let bossShield = 0;
+  let bossReflectUntil = 0;
+  let bossEnrageStacks = 0;
   const bossState: { phase: 1 | 2 } = { phase: 1 };
+  const getBossEffectiveAtk = () => boss.atk * (1 + bossEnrageStacks * 0.12);
   let bossNextBasicAt = boss.basicAttackInterval;
   const adds: RuntimeAdd[] = [];
   let addSeq = 1;
@@ -355,6 +359,35 @@ export function runCombatSimulation(params: {
     return { dealt: remaining, absorbed, killed };
   };
 
+  const applyDamageToBoss = (attacker: RuntimeUnit, dmg: number, t: number): number => {
+    let rem = dmg;
+    if (bossShield > 0) {
+      const abs = Math.min(bossShield, rem);
+      bossShield = Math.max(0, Math.round(bossShield - abs));
+      rem = Math.max(0, Math.round(rem - abs));
+      if (bossShield === 0) {
+        events.push({
+          time: Number(t.toFixed(2)),
+          type: 'interrupt',
+          actorId: attacker.config.id,
+          actorName: attacker.config.name,
+          targetIds: [boss.id],
+          targetNames: [boss.name],
+          message: `💥 ${attacker.config.name}이(가) ${boss.name}의 보호막을 파괴했습니다!`,
+        });
+      }
+    }
+    if (rem > 0) {
+      bossHp = Math.max(0, bossHp - rem);
+    }
+    // 반사 장막 활성 시 공격자에게 22% 피해 반사
+    if (bossReflectUntil > t && attacker.alive && dmg > 0) {
+      const refDmg = Math.max(1, Math.round(dmg * 0.22));
+      applyDamageToUnit(attacker, refDmg, boss.element, '가시 장막 반사', false);
+    }
+    return dmg;
+  };
+
   const evaluateCondition = (unit: RuntimeUnit, rule: ScriptRule, t: number): boolean => {
     const alive = getAliveUnits();
     let result = false;
@@ -482,7 +515,7 @@ export function runCombatSimulation(params: {
           1,
           Math.round(baseStatAtk * chosenSkill.power * defenseMitigation(boss.def) * elMult * critMult * addProt)
         );
-        bossHp = Math.max(0, bossHp - bossDmg);
+        applyDamageToBoss(unit, bossDmg, t);
         totalDealt += bossDmg;
         targetsHit.push(boss.id);
         targetNames.push(boss.name);
@@ -549,12 +582,13 @@ export function runCombatSimulation(params: {
             1,
             Math.round(baseStatAtk * chosenSkill.power * defenseMitigation(boss.def) * elMult * critMult * addProt)
           );
-          bossHp = Math.max(0, bossHp - dmg);
+          applyDamageToBoss(unit, dmg, t);
           unit.totalDamage += dmg;
 
           if (chosenSkill.tag === 'taunt') {
             const top = getTopAggroUnit();
-            unit.aggro = Math.max(unit.aggro, (top?.aggro ?? 0) + 95);
+            const scaleBonus = Math.max(120, Math.round((top?.aggro ?? 0) * 0.18) + Math.round(dmg * 4.0));
+            unit.aggro = Math.max(unit.aggro + scaleBonus, (top?.aggro ?? 0) + scaleBonus);
           } else {
             unit.aggro += dmg * chosenSkill.aggroMult;
           }
@@ -782,7 +816,7 @@ export function runCombatSimulation(params: {
     if (p.category === 'single_buster') {
       const target = getTopAggroUnit();
       if (target) {
-        const res = applyDamageToUnit(target, boss.atk * p.powerMult, boss.element, p.name, true);
+        const res = applyDamageToUnit(target, getBossEffectiveAtk() * p.powerMult, boss.element, p.name, true);
         events.push({
           time: Number(t.toFixed(2)),
           type: 'boss_skill',
@@ -800,7 +834,7 @@ export function runCombatSimulation(params: {
     } else if (p.category === 'aoe_threat') {
       let totalDealt = 0;
       for (const u of [...alive]) {
-        const res = applyDamageToUnit(u, boss.atk * p.powerMult, boss.element, p.name, false);
+        const res = applyDamageToUnit(u, getBossEffectiveAtk() * p.powerMult, boss.element, p.name, false);
         totalDealt += res.dealt;
       }
       events.push({
@@ -943,6 +977,55 @@ export function runCombatSimulation(params: {
         skillName: p.name,
         element: boss.element,
         message: `🩸 ${boss.name} [${p.name}] → 파티 전원 ${dur}초간 회복 억제(치유 -75%) 부여!`,
+      });
+    } else if (p.category === 'shield_phase') {
+      const shieldRatio = p.powerMult > 0 ? p.powerMult : 0.12;
+      const sh = Math.round(bossMaxHp * shieldRatio);
+      bossShield = Math.round(bossShield + sh);
+      for (const u of [...alive]) {
+        applyDamageToUnit(u, getBossEffectiveAtk() * 0.75, boss.element, p.name, false);
+      }
+      events.push({
+        time: Number(t.toFixed(2)),
+        type: 'boss_skill',
+        actorId: boss.id,
+        actorName: boss.name,
+        targetIds: [boss.id],
+        targetNames: [boss.name],
+        skillName: p.name,
+        element: boss.element,
+        amount: sh,
+        message: `🛡️ ${boss.name} [${p.name}] → 보호막 ${sh} 전개 + 충격파! 집중 화력으로 파괴하세요!`,
+      });
+    } else if (p.category === 'damage_reflect') {
+      const dur = p.statusDuration ?? 5.5;
+      bossReflectUntil = t + dur;
+      events.push({
+        time: Number(t.toFixed(2)),
+        type: 'boss_skill',
+        actorId: boss.id,
+        actorName: boss.name,
+        targetIds: [boss.id],
+        targetNames: [boss.name],
+        skillName: p.name,
+        element: boss.element,
+        message: `🌵 ${boss.name} [${p.name}] → ${dur}초간 가시 장막 전개 (피격 피해 22% 반사)!`,
+      });
+    } else if (p.category === 'enrage_stack') {
+      bossEnrageStacks += 1;
+      for (const u of [...alive]) {
+        applyDamageToUnit(u, getBossEffectiveAtk() * (p.powerMult || 1.0), boss.element, p.name, false);
+      }
+      events.push({
+        time: Number(t.toFixed(2)),
+        type: 'boss_skill',
+        actorId: boss.id,
+        actorName: boss.name,
+        targetIds: alive.map((u) => u.config.id),
+        targetNames: alive.map((u) => u.config.name),
+        skillName: p.name,
+        element: boss.element,
+        message: `💢 ${boss.name} [${p.name}] → 광폭화 ${bossEnrageStacks}중첩 (공격력 +${bossEnrageStacks * 12}%)!`,
       });
     }
 

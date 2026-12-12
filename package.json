@@ -1,6 +1,6 @@
 {
   "name": "astral-script-raid-forge",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "balance": "node scripts/runBalance.mjs"
   },
   "devDependencies": {
     "typescript": "^5.5.4",
