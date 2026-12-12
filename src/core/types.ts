@@ -16,6 +16,7 @@ export type MaterialGrade = 'low' | 'mid' | 'high' | 'epic';
 
 export type SkillTag =
   | 'taunt'      // #대상제어
+  | 'deaggro'    // #위협완화 (어그로 감소)
   | 'shield'     // #피해경감
   | 'heal'       // #복구
   | 'cleanse'    // #상태관리
@@ -36,6 +37,7 @@ export type ConditionType =
   | 'ally_silenced'
   | 'ally_has_dot'
   | 'self_not_top_aggro'
+  | 'self_is_top_aggro'
   | 'boss_charging'
   | 'adds_alive';
 
@@ -55,8 +57,10 @@ export interface StatBlock {
   hp: number;
   atk: number;
   def: number;
-  critRate: number;      // 0 ~ 1 (예: 0.05 = 5%)
-  cdr: number;           // 0 ~ 0.5 (쿨타임 감소율)
+  critRate: number;      // 최종 치명타 확률 (0 ~ 0.85, 레이팅 점감식)
+  critRating: number;    // 치명타 레이팅 (포인트 + 장비 환산)
+  cdr: number;           // 최종 쿨타임 감소율 (H / (H + 100))
+  haste: number;         // 스킬 가속 (포인트 + 장비 환산)
   elementAmp: number;    // 속성 피해 증폭 (0 ~ 1)
   healBonus: number;     // 치유 효율 증가
   debuffResist: number;  // 상태이상 저항
@@ -141,7 +145,14 @@ export interface CharacterConfig {
 export interface BossPatternDef {
   id: string;
   name: string;
-  category: 'single_buster' | 'aoe_threat' | 'dot_env' | 'silence_cc' | 'summon';
+  category:
+    | 'single_buster'
+    | 'aoe_threat'
+    | 'dot_env'
+    | 'silence_cc'
+    | 'summon'
+    | 'aggro_reset'   // 신규 기믹: 어그로 1위 위협수치 급감 (도발/은신 대응 강제)
+    | 'heal_block';   // 신규 기믹: 파티 전원 회복 억제 -75% (정화/방벽 대응 강제)
   firstCast: number;      // 첫 시전 시각(초)
   interval: number;       // 반복 간격(초)
   telegraphSec: number;   // 전조 경고 시간(초)
@@ -185,6 +196,7 @@ export interface BossDef {
     preferredElement: ElementType;
     preferredCategories: MaterialCategory[];
     epicChance: number;
+    dropsResetStone?: boolean; // 스탯 초기화석 확정 드랍 특수 보스 여부
   };
 }
 
@@ -318,6 +330,27 @@ export interface RecentRaidRecord {
   timestamp: number;
 }
 
+export interface SkillPreset {
+  id: string;
+  name: string;
+  characterId: string;
+  equippedSkillIds: string[];
+  script: ScriptRule[];
+  createdAt: number;
+}
+
+export interface EquipmentPreset {
+  id: string;
+  name: string;
+  characterId: string;
+  equipment: {
+    weapon: string | null;
+    armor: string | null;
+    accessory: string | null;
+  };
+  createdAt: number;
+}
+
 export interface SaveState {
   schemaVersion: number;
   accountId: string;
@@ -327,8 +360,11 @@ export interface SaveState {
   roster: CharacterConfig[];
   activePartyIds: string[];
   materials: MaterialItem[];
+  statResetStones: number; // 각인 초기화석 (스탯 포인트 초기화 소모품)
   equipments: CraftedEquipment[];
   craftedSkills: SkillDef[];
+  skillPresets: SkillPreset[];
+  equipmentPresets: EquipmentPreset[];
   bestiary: Record<
     string,
     {

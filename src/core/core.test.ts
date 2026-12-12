@@ -4,7 +4,7 @@ import { runCombatSimulation } from './combatEngine';
 import { previewEquipmentCraft, previewSkillOrbCraft, resolveCraftElement } from './crafting';
 import { BOSSES, createInitialRoster } from './data/gameData';
 import { getElementDamageMultiplier } from './elements';
-import { computeCharacterStats } from './stats';
+import { computeCharacterStats, critRatingToRate, hasteToCdr } from './stats';
 
 describe('아스트라 기공단 코어 엔진 검증', () => {
   it('4대 원소 상성 (불→바람→땅→물→불) 배율 확인', () => {
@@ -120,5 +120,44 @@ describe('아스트라 기공단 코어 엔진 검증', () => {
     );
     expect(aoe.scope).toBe('aoe');
     expect(aoe.resolution.synergyBonus).toBe(0.2);
+  });
+
+  it('1단계 스탯 점감 곡선 — 스킬 가속(H/(H+100)) 및 치명타 레이팅(85% 점근) 검증', () => {
+    expect(hasteToCdr(0)).toBe(0);
+    expect(hasteToCdr(100)).toBeCloseTo(0.5);
+    expect(hasteToCdr(200)).toBeCloseTo(2 / 3);
+    // 한계효율 점감 확인: 0→50 증가폭 > 50→100 증가폭
+    expect(hasteToCdr(50) - hasteToCdr(0)).toBeGreaterThan(hasteToCdr(100) - hasteToCdr(50));
+
+    expect(critRatingToRate(0)).toBeCloseTo(0.05);
+    expect(critRatingToRate(120)).toBeCloseTo(0.45);
+    expect(critRatingToRate(10000)).toBeLessThan(0.85);
+    expect(critRatingToRate(60) - critRatingToRate(0)).toBeGreaterThan(
+      critRatingToRate(120) - critRatingToRate(60)
+    );
+  });
+
+  it('4~5단계 신규 기믹 — 어그로 감소 스킬(은신의 베일) 및 고난이도 보스(네메시스/아키텍트) 시뮬레이션', () => {
+    const nemesis = BOSSES.find((b) => b.id === 'nemesis')!;
+    const architect = BOSSES.find((b) => b.id === 'architect')!;
+    expect(nemesis).toBeDefined();
+    expect(architect).toBeDefined();
+
+    const roster = createInitialRoster();
+    roster[2].equippedSkillIds = ['shadow_step', 'power_strike', 'arcane_nova'];
+    roster[2].script = [
+      { id: 'k_de', condition: { type: 'self_is_top_aggro' }, skillId: 'shadow_step' },
+      { id: 'k_atk', condition: { type: 'always' }, skillId: 'power_strike' },
+    ];
+
+    const res = runCombatSimulation({
+      boss: nemesis,
+      partyConfigs: roster,
+      equipments: [],
+      craftedSkills: [],
+      seed: 123456,
+    });
+    expect(res.events.some((e) => e.message.includes('위협수치 75% 급감'))).toBe(true);
+    expect(res.victory).toBe(false); // Lv.1 노장비 파티로는 T6 네메시스 격파 불가 확인
   });
 });

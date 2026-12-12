@@ -44,6 +44,7 @@ interface RuntimeUnit {
   aggro: number;
   silencedUntil: number;
   silenceStartAt: number | null;
+  healBlockedUntil: number;
   dotTicksLeft: number;
   nextDotTime: number;
   dotDamage: number;
@@ -115,6 +116,7 @@ export function runCombatSimulation(params: {
       aggro: idx === 0 ? 15 : 5,
       silencedUntil: 0,
       silenceStartAt: null,
+      healBlockedUntil: 0,
       dotTicksLeft: 0,
       nextDotTime: Infinity,
       dotDamage: 0,
@@ -153,6 +155,7 @@ export function runCombatSimulation(params: {
   let silenceCleansedFast = 0;
   let unshieldedBusterCount = 0;
   let silenceNeglectCount = 0;
+  let nonTankBusterHits = 0;
 
   let currentTime = 0;
   let nextSnapshotTime = 0;
@@ -271,6 +274,17 @@ export function runCombatSimulation(params: {
 
     if (isBuster) {
       busterTotal++;
+      // 파티 1번 슬롯(선봉 탱커)이 살아있는데 다른 대원이 버스터를 맞은 경우 어그로 이탈 감지
+      if (units.length > 1 && units[0].alive && target.config.id !== units[0].config.id) {
+        nonTankBusterHits++;
+        markers.push({
+          time: Number(currentTime.toFixed(2)),
+          kind: 'aggro_loss',
+          icon: '⚠️',
+          label: `어그로 이탈 (${target.config.name})`,
+          detail: `선봉 탱커 대신 ${target.config.name}이(가) 어그로 1위가 되어 ${sourceName}에 피격됨`,
+        });
+      }
       if (hadShield && absorbed >= incoming * 0.25) {
         busterShielded++;
       } else {
@@ -348,11 +362,16 @@ export function runCombatSimulation(params: {
         result = alive.some((u) => u.silencedUntil > t);
         break;
       case 'ally_has_dot':
-        result = alive.some((u) => u.dotTicksLeft > 0);
+        result = alive.some((u) => u.dotTicksLeft > 0 || u.healBlockedUntil > t);
         break;
       case 'self_not_top_aggro': {
         const top = getTopAggroUnit();
         result = top !== undefined && top.config.id !== unit.config.id;
+        break;
+      }
+      case 'self_is_top_aggro': {
+        const top = getTopAggroUnit();
+        result = top !== undefined && top.config.id === unit.config.id;
         break;
       }
       case 'boss_charging':
@@ -586,6 +605,47 @@ export function runCombatSimulation(params: {
         }
       }
       checkBossPhase(t);
+    } else if (chosenSkill.tag === 'deaggro') {
+      const shieldAmount = Math.round(unit.stats.atk * chosenSkill.power * 0.8);
+      if (chosenSkill.scope === 'aoe') {
+        const nonTanks = alive.filter((_, i) => i > 0);
+        const targets = nonTanks.length > 0 ? nonTanks : [unit];
+        for (const target of targets) {
+          target.aggro = Math.max(0, Math.round(target.aggro * 0.6));
+        }
+        events.push({
+          time: Number(t.toFixed(2)),
+          type: 'shield',
+          actorId: unit.config.id,
+          actorName: unit.config.name,
+          targetIds: targets.map((x) => x.config.id),
+          targetNames: targets.map((x) => x.config.name),
+          skillName: chosenSkill.name,
+          skillTag: 'deaggro',
+          scriptSlotIndex: chosenSlotIndex,
+          scriptRuleText: chosenRuleText,
+          element: skillEl,
+          message: `🌫️ ${unit.config.name} → [${chosenSkill.name}] 후방 아군 어그로 40% 감소!`,
+        });
+      } else {
+        unit.aggro = Math.max(0, Math.round(unit.aggro * 0.45));
+        unit.shield = Math.round(Math.min(unit.maxHp * 0.85, unit.shield + shieldAmount));
+        events.push({
+          time: Number(t.toFixed(2)),
+          type: 'shield',
+          actorId: unit.config.id,
+          actorName: unit.config.name,
+          targetIds: [unit.config.id],
+          targetNames: [unit.config.name],
+          skillName: chosenSkill.name,
+          skillTag: 'deaggro',
+          scriptSlotIndex: chosenSlotIndex,
+          scriptRuleText: chosenRuleText,
+          element: skillEl,
+          amount: shieldAmount,
+          message: `🌫️ ${unit.config.name} → [${chosenSkill.name}] 위협수치 -55% & 방어막 +${shieldAmount}`,
+        });
+      }
     } else if (chosenSkill.tag === 'shield') {
       const shieldAmount = Math.round(unit.stats.atk * chosenSkill.power * (1 + unit.stats.healBonus) * critMult);
       const targets = chosenSkill.scope === 'aoe' ? alive : [unit];
@@ -643,7 +703,8 @@ export function runCombatSimulation(params: {
         let totalHealed = 0;
         for (const target of targets) {
           const before = target.hp;
-          target.hp = Math.min(target.maxHp, target.hp + healAmount);
+          const healMult = target.healBlockedUntil > t ? 0.25 : 1.0; // 회복 억제 시 치유량 75% 감소
+          target.hp = Math.min(target.maxHp, target.hp + Math.round(healAmount * healMult));
           totalHealed += target.hp - before;
         }
         unit.totalHeal += totalHealed;
@@ -668,12 +729,13 @@ export function runCombatSimulation(params: {
     } else if (chosenSkill.tag === 'cleanse') {
       const cleansedNames: string[] = [];
       for (const ally of alive) {
-        if (ally.silencedUntil > t || ally.dotTicksLeft > 0) {
+        if (ally.silencedUntil > t || ally.dotTicksLeft > 0 || ally.healBlockedUntil > t) {
           if (ally.silencedUntil > t && ally.silenceStartAt !== null && t - ally.silenceStartAt <= 2.5) {
             silenceCleansedFast++;
           }
           ally.silencedUntil = 0;
           ally.silenceStartAt = null;
+          ally.healBlockedUntil = 0;
           ally.dotTicksLeft = 0;
           ally.nextDotTime = Infinity;
           cleansedNames.push(ally.config.name);
@@ -815,6 +877,55 @@ export function runCombatSimulation(params: {
         targetNames: [],
         skillName: p.name,
         message: `👾 ${boss.name} [${p.name}]! 하수인 ${actual}체 소환 (생존 시 본체 피해 60% 경감!)`,
+      });
+    } else if (p.category === 'aggro_reset') {
+      const top = getTopAggroUnit();
+      if (top) {
+        const res = applyDamageToUnit(top, boss.atk * p.powerMult, boss.element, p.name, false);
+        top.aggro = Math.round(top.aggro * 0.25); // 탱커 어그로 75% 급감!
+        events.push({
+          time: Number(t.toFixed(2)),
+          type: 'boss_skill',
+          actorId: boss.id,
+          actorName: boss.name,
+          targetIds: [top.config.id],
+          targetNames: [top.config.name],
+          skillName: p.name,
+          element: boss.element,
+          amount: res.dealt,
+          message: `🌀 ${boss.name} [${p.name}] → ${top.config.name}의 위협수치 75% 급감! (즉시 도발·은신 대응 필요)`,
+        });
+        // 연계 콤보(위협 파쇄 직후 처형 버스터)
+        if (p.comboFollowupId) {
+          const follow = boss.patterns.find((x) => x.id === p.comboFollowupId);
+          if (follow) {
+            scheduledPatterns.push({
+              pattern: follow,
+              telegraphAt: t + 0.1,
+              castAt: t + (p.comboDelaySec ?? 2.6),
+              telegraphAnnounced: false,
+            });
+          }
+        }
+      }
+    } else if (p.category === 'heal_block') {
+      const dur = p.statusDuration ?? 7.0;
+      for (const u of [...alive]) {
+        applyDamageToUnit(u, boss.atk * p.powerMult, boss.element, p.name, false);
+        if (u.alive && !rng.chance(u.stats.debuffResist)) {
+          u.healBlockedUntil = t + dur;
+        }
+      }
+      events.push({
+        time: Number(t.toFixed(2)),
+        type: 'boss_skill',
+        actorId: boss.id,
+        actorName: boss.name,
+        targetIds: alive.map((u) => u.config.id),
+        targetNames: alive.map((u) => u.config.name),
+        skillName: p.name,
+        element: boss.element,
+        message: `🩸 ${boss.name} [${p.name}] → 파티 전원 ${dur}초간 회복 억제(치유 -75%) 부여!`,
       });
     }
 
@@ -1036,6 +1147,15 @@ export function runCombatSimulation(params: {
       time: markers.find((m) => m.kind === 'unshielded_buster')?.time,
       title: `방어막 없이 보스 버스터에 ${unshieldedBusterCount}회 직격`,
       suggestion: `탱커의 '보스 강공격 전조 중 → 수호의 방벽' 조건을 최상단 슬롯에 배치하거나 방어 장비를 보강하세요.`,
+    });
+  }
+
+  if (nonTankBusterHits > 0) {
+    diagnoses.push({
+      severity: 'warning',
+      time: markers.find((m) => m.kind === 'aggro_loss')?.time,
+      title: `비탱커 대원이 어그로를 가져가 버스터에 ${nonTankBusterHits}회 피격`,
+      suggestion: `탱커의 도발 우선순위를 높이거나, 딜러·힐러에게 '자신이 어그로 1위임 → 은신의 베일(#위협완화)'을 배치해 어그로를 낮추세요.`,
     });
   }
 

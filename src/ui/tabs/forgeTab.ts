@@ -16,8 +16,10 @@ import {
   formatStatBlockKo,
   getMaterialDisplayName,
   GRADE_LABELS,
+  GRADE_MULT,
   GRADE_SORT_ORDER,
   MANA_TAG_LABELS,
+  MATERIAL_STAT_CONTRIB,
   SKILL_TAG_DESCRIPTIONS,
   SKILL_TAG_LABELS,
 } from '../../core/data/gameData';
@@ -219,8 +221,18 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
                 .map((m, idx) => ({ m, idx, remain: m.count - (usedMap.get(idx) ?? 0) }))
                 .filter((x) => x.m.category === cat && x.remain > 0)
                 .sort((a, b) => compareMaterials(a.m, b.m));
+              const chosenMat = selectedMatIndices[slotIdx] >= 0 ? state.materials[selectedMatIndices[slotIdx]] : null;
+              let contribText = '';
+              if (chosenMat) {
+                const mult = GRADE_MULT[chosenMat.grade];
+                const scaled: Record<string, number> = {};
+                for (const [k, v] of Object.entries(MATERIAL_STAT_CONTRIB[chosenMat.category])) {
+                  scaled[k] = Number(((v as number) * mult).toFixed(3));
+                }
+                contribText = formatStatBlockKo(scaled);
+              }
               return `
-                <div style="margin-bottom: 8px;">
+                <div style="margin-bottom: 10px;">
                   <div class="muted" style="margin-bottom: 3px;">슬롯 ${slotIdx + 1}: <strong>${CATEGORY_LABELS[cat]}</strong></div>
                   <select class="forge-slot-select" data-slot="${slotIdx}" style="width: 100%;">
                     <option value="-1" ${selectedMatIndices[slotIdx] === -1 ? 'selected' : ''}>-- ${CATEGORY_LABELS[cat]} 선택 --</option>
@@ -233,6 +245,11 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
                       )
                       .join('')}
                   </select>
+                  ${
+                    chosenMat
+                      ? `<div style="margin-top:3px; font-size:0.76rem; color:var(--accent-blue);">↳ 기여 스탯: <strong>${contribText}</strong> · 속성 ${ELEMENT_ICONS[chosenMat.element]} ${ELEMENT_LABELS[chosenMat.element]}</div>`
+                      : ''
+                  }
                 </div>
               `;
             })

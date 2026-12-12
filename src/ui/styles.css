@@ -771,6 +771,12 @@ input:focus {
   box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
 }
 
+.script-row.invalid-skill {
+  border-color: #ef4444;
+  background: #fef2f2;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+}
+
 .script-slot-num {
   width: 24px;
   height: 24px;
@@ -823,6 +829,40 @@ input:focus {
 
 .log-time {
   color: #6b7280;
+}
+
+.log-row {
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.log-row.log-fatal {
+  background: #fef2f2;
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.log-row.log-block {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.log-row.log-clutch {
+  color: #047857;
+  font-weight: 600;
+}
+
+.log-row.log-warn {
+  background: #fffbeb;
+  color: #b45309;
+  font-weight: 600;
+}
+
+.log-row.log-victory {
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 700;
 }
 
 .muted {

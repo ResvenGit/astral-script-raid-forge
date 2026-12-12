@@ -6,10 +6,17 @@ import { encodeBlueprint } from '../../core/blueprint';
 import {
   BASE_SKILLS,
   CONDITION_LABELS,
+  POINT_VALUES,
   SKILL_TAG_LABELS,
 } from '../../core/data/gameData';
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
-import { computeCharacterStats, resolveSkill, xpNeededForLevel } from '../../core/stats';
+import {
+  computeCharacterStats,
+  critRatingToRate,
+  hasteToCdr,
+  resolveSkill,
+  xpNeededForLevel,
+} from '../../core/stats';
 import type { ConditionType, SaveState, SkillDef } from '../../core/types';
 
 export interface RosterTabContext {
@@ -32,6 +39,7 @@ const STAT_KO_LABELS: Record<'hp' | 'atk' | 'def' | 'crit' | 'cdr', string> = {
 const ALL_CONDITIONS: ConditionType[] = [
   'boss_charging',
   'self_not_top_aggro',
+  'self_is_top_aggro',
   'self_hp_below',
   'ally_hp_below',
   'ally_dead',
@@ -96,9 +104,9 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                     </label>
                   </div>
                   <div class="muted" style="margin-top:6px;">
-                    체력 ${info.stats.hp} · 공격력 ${info.stats.atk} · 방어력 ${info.stats.def} · 치명타 ${Math.round(
+                    체력 ${info.stats.hp} · 공격력 ${info.stats.atk} · 방어력 ${info.stats.def} · 치명타 ${(
                       info.stats.critRate * 100
-                    )}% · 쿨감 ${Math.round(info.stats.cdr * 100)}%
+                    ).toFixed(1)}% · 쿨감 ${(info.stats.cdr * 100).toFixed(1)}%
                   </div>
                   <div class="muted" style="margin-top:2px; font-size:0.74rem;">
                     투자 포인트: 체력 ${c.allocatedPoints.hp} · 공격 ${c.allocatedPoints.atk} · 방어 ${c.allocatedPoints.def} · 치명 ${c.allocatedPoints.crit} · 쿨감 ${c.allocatedPoints.cdr}
@@ -127,28 +135,46 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
           <span class="badge">전투 속성: ${ELEMENT_LABELS[effectiveElement]}</span>
         </h3>
 
-        <!-- 스탯 포인트 배분 영역 (고정 위치 · 상한 도달 시 비활성화) -->
+        <!-- 스탯 포인트 배분 영역 (점감 곡선 적용 · 고정 위치 · 초기화석 사용) -->
         <div class="stat-alloc-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
             <span style="font-size:0.84rem; font-weight:700;">
               ✨ 스탯 포인트 배분 (잔여: <strong style="color:${char.pendingPoints > 0 ? 'var(--accent-blue)' : 'var(--text-sub)'}">${char.pendingPoints} pt</strong>)
             </span>
-            <span class="muted" style="font-size:0.75rem;">
-              치명타 상한 85% · 쿨감 상한 50%
-            </span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="muted" style="font-size:0.74rem;" title="치명타 = 5%+80%×R/(R+120), 쿨감 = H/(H+100)">
+                치명 ${(stats.critRate * 100).toFixed(1)}% (R${stats.critRating}) · 쿨감 ${(stats.cdr * 100).toFixed(1)}% (가속${stats.haste})
+              </span>
+              <button id="btn-reset-char-stats" class="btn btn-sm" ${
+                state.statResetStones <= 0 ||
+                Object.values(char.allocatedPoints).reduce((a, b) => a + b, 0) === 0
+                  ? 'disabled'
+                  : ''
+              } title="각인 초기화석 1개를 소모해 이 캐릭터의 투자 포인트를 전액 회수합니다 (망각의 감시자 레테 격파 시 획득)">
+                💎 스탯 초기화 (보유 ${state.statResetStones}개)
+              </button>
+            </div>
           </div>
           <div class="stat-alloc-grid">
             ${(['hp', 'atk', 'def', 'crit', 'cdr'] as const)
               .map((k) => {
                 const pt = char.allocatedPoints[k];
-                const isCapped = (k === 'cdr' && stats.cdr >= 0.5) || (k === 'crit' && stats.critRate >= 0.85);
-                const disabled = char.pendingPoints <= 0 || isCapped;
+                const disabled = char.pendingPoints <= 0;
+                let gainHint = '';
+                if (k === 'hp') gainHint = `+${POINT_VALUES.hp}`;
+                else if (k === 'atk') gainHint = `+${POINT_VALUES.atk}`;
+                else if (k === 'def') gainHint = `+${POINT_VALUES.def}`;
+                else if (k === 'crit') {
+                  const delta = (critRatingToRate(stats.critRating + POINT_VALUES.critRating) - stats.critRate) * 100;
+                  gainHint = `+${delta.toFixed(1)}%p`;
+                } else if (k === 'cdr') {
+                  const delta = (hasteToCdr(stats.haste + POINT_VALUES.haste) - stats.cdr) * 100;
+                  gainHint = `+${delta.toFixed(1)}%p`;
+                }
                 return `
-                  <button class="btn btn-sm btn-spend-pt" data-stat="${k}" ${disabled ? 'disabled' : ''} title="${
-                    isCapped ? '최대 상한에 도달하여 더 이상 투자할 수 없습니다' : `${STAT_KO_LABELS[k]} +1 투자`
-                  }">
-                    <div>+${STAT_KO_LABELS[k]}${isCapped ? ' (최대)' : ''}</div>
-                    <div style="font-size:0.72rem; opacity:0.8;">${pt}pt</div>
+                  <button class="btn btn-sm btn-spend-pt" data-stat="${k}" ${disabled ? 'disabled' : ''} title="${STAT_KO_LABELS[k]} +1 투자 시 예상 증가: ${gainHint}">
+                    <div>+${STAT_KO_LABELS[k]}</div>
+                    <div style="font-size:0.71rem; opacity:0.8;">${pt}pt (${gainHint})</div>
                   </button>
                 `;
               })
@@ -186,6 +212,22 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
               })
               .join('')}
           </div>
+          <!-- 장비 프리셋 바 (저장 줄 / 불러오기·삭제 줄 분리) -->
+          <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px; padding:8px 10px; background:#f8fafc; border:1px solid var(--border); border-radius:8px;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <span class="muted" style="font-size:0.76rem; font-weight:700; min-width:86px;">🛡️ 장비 프리셋</span>
+              <input id="eq-preset-name" type="text" placeholder="새 프리셋 이름 (예: 화염탱커)" style="flex:1; min-width:140px; padding:4px 8px; font-size:0.78rem;" />
+              <button id="btn-save-eq-preset" class="btn btn-sm">현재 세팅 저장</button>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <select id="eq-preset-select" style="flex:1; min-width:160px; padding:4px 8px; font-size:0.78rem;">
+                <option value="">-- 저장된 장비 프리셋 (${state.equipmentPresets.length}) --</option>
+                ${state.equipmentPresets.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
+              </select>
+              <button id="btn-load-eq-preset" class="btn btn-sm">불러오기</button>
+              <button id="btn-del-eq-preset" class="btn btn-danger btn-sm">선택 프리셋 삭제</button>
+            </div>
+          </div>
         </div>
 
         <!-- 스킬 구슬 3슬롯 -->
@@ -221,6 +263,22 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
             <strong>⚡ 전술 각인 스크립트 (위에서 아래로 순차 판정)</strong>
             <button id="btn-add-rule" class="btn btn-sm" ${char.script.length >= 5 ? 'disabled' : ''}>+ 슬롯 추가</button>
           </div>
+          <!-- 스킬/스크립트 프리셋 바 (저장 줄 / 불러오기·삭제 줄 분리) -->
+          <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px; padding:8px 10px; background:#f8fafc; border:1px solid var(--border); border-radius:8px;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <span class="muted" style="font-size:0.76rem; font-weight:700; min-width:86px;">⚡ 스킬 프리셋</span>
+              <input id="sk-preset-name" type="text" placeholder="새 프리셋 이름 (예: 이그니스 방벽)" style="flex:1; min-width:140px; padding:4px 8px; font-size:0.78rem;" />
+              <button id="btn-save-sk-preset" class="btn btn-sm">현재 세팅 저장</button>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <select id="sk-preset-select" style="flex:1; min-width:160px; padding:4px 8px; font-size:0.78rem;">
+                <option value="">-- 저장된 스킬 프리셋 (${state.skillPresets.length}) --</option>
+                ${state.skillPresets.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
+              </select>
+              <button id="btn-load-sk-preset" class="btn btn-sm">불러오기</button>
+              <button id="btn-del-sk-preset" class="btn btn-danger btn-sm">선택 프리셋 삭제</button>
+            </div>
+          </div>
           ${
             isFtueFixTarget
               ? `<div class="diag-item warning" style="margin-bottom:8px;">
@@ -233,9 +291,10 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
               .map((rule, idx) => {
                 const needsThreshold = rule.condition.type === 'self_hp_below' || rule.condition.type === 'ally_hp_below';
                 const isShieldHighlight = isFtueFixTarget && rule.skillId === 'aegis_barrier';
+                const isMissingSkill = !rule.skillId || !char.equippedSkillIds.includes(rule.skillId);
                 const equippedOptions = char.equippedSkillIds.map((sid) => resolveSkill(sid, state.craftedSkills));
                 return `
-                  <div class="script-row ${isShieldHighlight ? 'highlight-fix' : ''}">
+                  <div class="script-row ${isShieldHighlight ? 'highlight-fix' : ''} ${isMissingSkill ? 'invalid-skill' : ''}">
                     <span class="script-slot-num">${idx + 1}</span>
                     <select class="rule-cond" data-idx="${idx}">
                       ${ALL_CONDITIONS.map(
@@ -250,7 +309,12 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                         : ''
                     }
                     <span>→</span>
-                    <select class="rule-skill" data-idx="${idx}">
+                    <select class="rule-skill" data-idx="${idx}" style="${isMissingSkill ? 'border-color:#dc2626; color:#b91c1c; font-weight:700;' : ''}">
+                      ${
+                        isMissingSkill
+                          ? '<option value="" selected>⚠️ 미장착 스킬 (반드시 선택하세요!)</option>'
+                          : ''
+                      }
                       ${equippedOptions
                         .map(
                           (sk) =>
@@ -315,6 +379,20 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
       char.pendingPoints -= 1;
       ctx.onSaveAndRender(`${char.name}의 ${STAT_KO_LABELS[stat]} +1 투자 완료`);
     });
+  });
+
+  container.querySelector('#btn-reset-char-stats')?.addEventListener('click', () => {
+    if (state.statResetStones <= 0) return;
+    const totalAllocated = Object.values(char.allocatedPoints).reduce((a, b) => a + b, 0);
+    if (totalAllocated <= 0) return;
+    const ok = confirm(
+      `💎 각인 초기화석 1개를 사용하여 ${char.name}의 투자 포인트 ${totalAllocated}pt를 전부 회수하시겠습니까?`
+    );
+    if (!ok) return;
+    state.statResetStones -= 1;
+    char.pendingPoints += totalAllocated;
+    char.allocatedPoints = { hp: 0, atk: 0, def: 0, crit: 0, cdr: 0 };
+    ctx.onSaveAndRender(`💎 ${char.name}의 스탯 ${totalAllocated}pt가 초기화되었습니다! (잔여 초기화석 ${state.statResetStones}개)`);
   });
 
   container.querySelectorAll<HTMLSelectElement>('.eq-select').forEach((sel) => {
@@ -449,6 +527,172 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
 
   container.querySelector('#btn-go-raid')?.addEventListener('click', () => {
     ctx.onJumpToRaid();
+  });
+
+  // ── 장비 프리셋 저장 / 불러오기 / 삭제 ─────────────────────────
+  container.querySelector('#btn-save-eq-preset')?.addEventListener('click', () => {
+    const inp = container.querySelector<HTMLInputElement>('#eq-preset-name');
+    const name = inp?.value.trim() || `${char.name} 장비 (${state.equipmentPresets.length + 1})`;
+    state.equipmentPresets.unshift({
+      id: `eqp_${Date.now()}`,
+      name,
+      characterId: char.id,
+      equipment: { ...char.equipment },
+      createdAt: Date.now(),
+    });
+    ctx.onSaveAndRender(`🛡️ 장비 프리셋 '${name}' 저장 완료!`);
+  });
+
+  container.querySelector('#btn-load-eq-preset')?.addEventListener('click', () => {
+    const sel = container.querySelector<HTMLSelectElement>('#eq-preset-select');
+    const preset = state.equipmentPresets.find((p) => p.id === sel?.value);
+    if (!preset) return;
+
+    const slots: Array<'weapon' | 'armor' | 'accessory'> = ['weapon', 'armor', 'accessory'];
+    const missingNames: string[] = [];
+    const conflicts: Array<{ slot: 'weapon' | 'armor' | 'accessory'; eqId: string; eqName: string; wearerName: string }> = [];
+
+    for (const slot of slots) {
+      const eqId = preset.equipment[slot];
+      if (!eqId) continue;
+      const eq = state.equipments.find((e) => e.id === eqId);
+      if (!eq) {
+        missingNames.push(slot === 'weapon' ? '무기' : slot === 'armor' ? '방어구' : '장신구');
+        continue;
+      }
+      const wearer = state.roster.find((other) => other.id !== char.id && other.equipment[slot] === eqId);
+      if (wearer) {
+        conflicts.push({ slot, eqId, eqName: eq.name, wearerName: wearer.name });
+      }
+    }
+
+    let allowSteal = true;
+    if (conflicts.length > 0) {
+      const listText = conflicts.map((c) => `- ${c.eqName} (${c.wearerName} 착용 중)`).join('\n');
+      allowSteal = confirm(
+        `다음 장비가 다른 대원에게 착용 중입니다.\n${listText}\n\n[확인] 다른 대원의 착용을 해제하고 불러오기\n[취소] 선점된 장비는 건너뛰고 불러오기`
+      );
+    }
+
+    let skippedConflict = 0;
+    for (const slot of slots) {
+      const eqId = preset.equipment[slot];
+      if (!eqId) {
+        char.equipment[slot] = null;
+        continue;
+      }
+      const eq = state.equipments.find((e) => e.id === eqId);
+      if (!eq) continue;
+      const wearer = state.roster.find((other) => other.id !== char.id && other.equipment[slot] === eqId);
+      if (wearer) {
+        if (!allowSteal) {
+          skippedConflict++;
+          continue;
+        }
+        wearer.equipment[slot] = null;
+      }
+      char.equipment[slot] = eqId;
+    }
+
+    const notes: string[] = [];
+    if (missingNames.length > 0) notes.push(`삭제된 장비 ${missingNames.length}건 제외`);
+    if (skippedConflict > 0) notes.push(`선점 장비 ${skippedConflict}건 건너뜀`);
+    ctx.onSaveAndRender(
+      `🛡️ '${preset.name}' 적용 완료!${notes.length ? ` (${notes.join(', ')})` : ''}`
+    );
+  });
+
+  container.querySelector('#btn-del-eq-preset')?.addEventListener('click', () => {
+    const sel = container.querySelector<HTMLSelectElement>('#eq-preset-select');
+    if (!sel?.value) return;
+    state.equipmentPresets = state.equipmentPresets.filter((p) => p.id !== sel.value);
+    ctx.onSaveAndRender('🗑️ 장비 프리셋이 삭제되었습니다.');
+  });
+
+  // ── 스킬/스크립트 프리셋 저장 / 불러오기 / 삭제 ──────────────────
+  container.querySelector('#btn-save-sk-preset')?.addEventListener('click', () => {
+    const inp = container.querySelector<HTMLInputElement>('#sk-preset-name');
+    const name = inp?.value.trim() || `${char.name} 전술 (${state.skillPresets.length + 1})`;
+    state.skillPresets.unshift({
+      id: `skp_${Date.now()}`,
+      name,
+      characterId: char.id,
+      equippedSkillIds: [...char.equippedSkillIds],
+      script: JSON.parse(JSON.stringify(char.script)),
+      createdAt: Date.now(),
+    });
+    ctx.onSaveAndRender(`⚡ 스킬 프리셋 '${name}' 저장 완료!`);
+  });
+
+  container.querySelector('#btn-load-sk-preset')?.addEventListener('click', () => {
+    const sel = container.querySelector<HTMLSelectElement>('#sk-preset-select');
+    const preset = state.skillPresets.find((p) => p.id === sel?.value);
+    if (!preset) return;
+
+    const conflicts: Array<{ skillId: string; name: string; wearerName: string }> = [];
+    let missingCount = 0;
+
+    for (const sid of preset.equippedSkillIds) {
+      if (BASE_SKILLS[sid]) continue;
+      const orb = state.craftedSkills.find((s) => s.id === sid);
+      if (!orb) {
+        missingCount++;
+        continue;
+      }
+      const wearer = state.roster.find((other) => other.id !== char.id && other.equippedSkillIds.includes(sid));
+      if (wearer) conflicts.push({ skillId: sid, name: orb.name, wearerName: wearer.name });
+    }
+
+    let allowSteal = true;
+    if (conflicts.length > 0) {
+      const listText = conflicts.map((c) => `- ${c.name} (${c.wearerName} 장착 중)`).join('\n');
+      allowSteal = confirm(
+        `다음 제작 스킬 구슬이 다른 대원에게 장착 중입니다.\n${listText}\n\n[확인] 다른 대원의 장착을 해제하고 불러오기\n[취소] 선점된 구슬은 건너뛰고 불러오기`
+      );
+    }
+
+    const nextEquipped: string[] = [];
+    let skippedConflict = 0;
+    for (const sid of preset.equippedSkillIds) {
+      if (BASE_SKILLS[sid]) {
+        nextEquipped.push(sid);
+        continue;
+      }
+      const orb = state.craftedSkills.find((s) => s.id === sid);
+      if (!orb) {
+        nextEquipped.push('power_strike');
+        continue;
+      }
+      const wearer = state.roster.find((other) => other.id !== char.id && other.equippedSkillIds.includes(sid));
+      if (wearer) {
+        if (!allowSteal) {
+          skippedConflict++;
+          nextEquipped.push('power_strike');
+          continue;
+        }
+        wearer.equippedSkillIds = wearer.equippedSkillIds.map((x) => (x === sid ? 'power_strike' : x));
+        wearer.script = wearer.script.filter((r) => r.skillId !== sid);
+      }
+      nextEquipped.push(sid);
+    }
+
+    char.equippedSkillIds = nextEquipped;
+    char.script = JSON.parse(JSON.stringify(preset.script)).filter((r: { skillId: string }) =>
+      char.equippedSkillIds.includes(r.skillId)
+    );
+    const notes: string[] = [];
+    if (missingCount > 0) notes.push(`삭제된 구슬 ${missingCount}건 기본 스킬 대체`);
+    if (skippedConflict > 0) notes.push(`선점 구슬 ${skippedConflict}건 건너뜀`);
+    ctx.onSaveAndRender(
+      `⚡ '${preset.name}' 적용 완료!${notes.length ? ` (${notes.join(', ')})` : ''}`
+    );
+  });
+
+  container.querySelector('#btn-del-sk-preset')?.addEventListener('click', () => {
+    const sel = container.querySelector<HTMLSelectElement>('#sk-preset-select');
+    if (!sel?.value) return;
+    state.skillPresets = state.skillPresets.filter((p) => p.id !== sel.value);
+    ctx.onSaveAndRender('🗑️ 스킬 프리셋이 삭제되었습니다.');
   });
 
   // 전술 코드 복사 / 불러오기 (불러오기는 항상 격리 시뮬레이션 샌드박스로 연결)

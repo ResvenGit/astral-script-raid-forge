@@ -46,15 +46,16 @@ let raidMode: RaidMode = 'live';
 let liveResult: CombatResult | null = null;
 let liveFinished = false;
 let livePendingPartyIds: string[] = [];
-let liveSpeed = 1.5;
+let liveSpeed = 1;
 let lastRewards: MaterialItem[] = [];
+let lastResetStoneDropped = false;
 let lastLeveledUpNames: string[] = [];
 
 // 전술 시뮬레이션(모의전) 상태
 let replayResult: CombatResult | null = null;
 let replaySeedInput = '';
 let replayBossId = realState.selectedBossId;
-let replaySpeed = 1.5;
+let replaySpeed = 1;
 
 let renderer: ArenaRenderer | null = null;
 let toastTimer: number | null = null;
@@ -196,8 +197,11 @@ function commitSandboxToRealState(): void {
   realState.roster = cloneState(w.roster);
   realState.activePartyIds = [...w.activePartyIds];
   realState.materials = cloneState(w.materials);
+  realState.statResetStones = w.statResetStones;
   realState.equipments = cloneState(w.equipments);
   realState.craftedSkills = cloneState(w.craftedSkills);
+  realState.skillPresets = cloneState(w.skillPresets);
+  realState.equipmentPresets = cloneState(w.equipmentPresets);
   realState.stateRevision += 1;
   persistSaveState(realState);
 
@@ -253,6 +257,7 @@ function confirmAbandonLiveRaidIfRunning(): boolean {
   liveFinished = false;
   livePendingPartyIds = [];
   lastRewards = [];
+  lastResetStoneDropped = false;
   lastLeveledUpNames = [];
   return true;
 }
@@ -265,6 +270,7 @@ function finalizeLiveRaidResult(result: CombatResult): void {
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
 
   lastRewards = [];
+  lastResetStoneDropped = false;
   lastLeveledUpNames = [];
 
   realState.recentRaids.unshift({
@@ -303,6 +309,10 @@ function finalizeLiveRaidResult(result: CombatResult): void {
     const rewards = generateBossRewards(boss, new SeededRNG(result.seed + prev.clears + 1), newChallenges.length);
     mergeMaterials(realState.materials, rewards);
     lastRewards = rewards;
+    if (boss.dropBias.dropsResetStone) {
+      realState.statResetStones += 1;
+      lastResetStoneDropped = true;
+    }
 
     for (const member of partyConfigs) {
       if (grantXpToCharacter(member, boss.xpReward)) {
@@ -350,6 +360,7 @@ function launchLiveRaid(): void {
   liveFinished = false;
   livePendingPartyIds = [...realState.activePartyIds];
   lastRewards = [];
+  lastResetStoneDropped = false;
   lastLeveledUpNames = [];
 
   renderApp();
@@ -443,7 +454,14 @@ function renderResultPanels(res: CombatResult, bossId: string, isLiveMode: boole
           .map(
             (d) => `
           <div class="diag-item ${d.severity}">
-            <strong>${d.severity === 'critical' ? '🚨' : d.severity === 'warning' ? '⚠️' : '💡'} ${d.title}</strong>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+              <strong>${d.severity === 'critical' ? '🚨' : d.severity === 'warning' ? '⚠️' : '💡'} ${d.title}</strong>
+              ${
+                d.severity !== 'tip'
+                  ? `<button class="btn btn-sm btn-open-script-fix" style="padding:2px 8px; font-size:0.74rem;">⚡ 전술 수정하러 가기 →</button>`
+                  : ''
+              }
+            </div>
             <div style="margin-top:4px;">${d.suggestion}</div>
           </div>
         `
@@ -452,7 +470,7 @@ function renderResultPanels(res: CombatResult, bossId: string, isLiveMode: boole
 
         ${
           !res.victory
-            ? `<button id="btn-open-script-fix" class="btn btn-primary" style="width:100%; margin-top:8px;">
+            ? `<button class="btn btn-primary btn-open-script-fix" style="width:100%; margin-top:8px;">
                 ⚡ 전술각인(스크립트) 수정하러 가기
               </button>`
             : ''
@@ -466,7 +484,7 @@ function renderResultPanels(res: CombatResult, bossId: string, isLiveMode: boole
                 lastLeveledUpNames.length ? ` · 🎉 레벨업: ${lastLeveledUpNames.join(', ')}` : ''
               })</strong>
             <div class="muted" style="margin-top:4px;">
-              ${lastRewards
+              ${lastResetStoneDropped ? '<strong>💎 [특수] 각인 초기화석 +1</strong> · ' : ''}${lastRewards
                 .map(
                   (m) =>
                     `${ELEMENT_ICONS[m.element]}[${GRADE_LABELS[m.grade]}] ${getMaterialDisplayName(m.category, m.grade)}`
@@ -502,7 +520,15 @@ function renderResultPanels(res: CombatResult, bossId: string, isLiveMode: boole
         <div class="log-box">
           ${res.events
             .slice(0, 140)
-            .map((ev) => `<div><span class="log-time">[${ev.time.toFixed(1)}s]</span> ${ev.message}</div>`)
+            .map((ev) => {
+              let cls = 'log-row';
+              if (ev.type === 'death' || ev.type === 'defeat') cls += ' log-fatal';
+              else if (ev.type === 'boss_skill' && (ev.absorbed ?? 0) > 0) cls += ' log-block';
+              else if (ev.type === 'shield' || ev.type === 'cleanse' || ev.type === 'interrupt' || ev.type === 'revive') cls += ' log-clutch';
+              else if (ev.type === 'phase2' || ev.type === 'boss_telegraph') cls += ' log-warn';
+              else if (ev.type === 'victory') cls += ' log-victory';
+              return `<div class="${cls}"><span class="log-time">[${ev.time.toFixed(1)}s]</span> ${ev.message}</div>`;
+            })
             .join('')}
         </div>
       </div>
@@ -547,9 +573,9 @@ function renderRaidTab(container: HTMLElement): void {
             <select id="boss-select" ${liveResult && !liveFinished ? 'disabled' : ''}>
               ${BOSSES.map(
                 (b) =>
-                  `<option value="${b.id}" ${b.id === boss.id ? 'selected' : ''}>[T${b.tier}] ${ELEMENT_ICONS[b.element]} ${
-                    b.name
-                  } (권장 Lv.${b.recommendedLevel})</option>`
+                  `<option value="${b.id}" ${b.id === boss.id ? 'selected' : ''}>[${
+                    b.dropBias.dropsResetStone ? '특수·초기화석' : `T${b.tier}`
+                  }] ${ELEMENT_ICONS[b.element]} ${b.name} (권장 Lv.${b.recommendedLevel})</option>`
               ).join('')}
             </select>
           </div>
@@ -634,7 +660,7 @@ function renderRaidTab(container: HTMLElement): void {
           <div class="blackbox-controls">
             <span class="badge badge-blue">실전 진행 중 · 시드 #${activeRes.seed}</span>
             <div style="display:flex; gap:6px;">
-              ${[1, 1.5, 3]
+              ${[1, 2]
                 .map(
                   (spd) =>
                     `<button class="btn btn-sm btn-speed ${activeSpeed === spd ? 'btn-primary' : ''}" data-spd="${spd}">${spd}x</button>`
@@ -658,7 +684,7 @@ function renderRaidTab(container: HTMLElement): void {
           <div class="blackbox-controls">
             <button id="btn-bb-play" class="btn btn-sm">⏯ 재생/일시정지</button>
             <button id="btn-bb-rewind" class="btn btn-sm">⏪ -5초</button>
-            ${[0.5, 1, 1.5, 3]
+            ${[0.5, 1, 2, 3]
               .map(
                 (spd) =>
                   `<button class="btn btn-sm btn-speed ${activeSpeed === spd ? 'btn-replay-accent' : ''}" data-spd="${spd}">${spd}x</button>`
@@ -742,9 +768,11 @@ function renderRaidTab(container: HTMLElement): void {
       enterLiveSandbox(Number(btn.dataset.seed), btn.dataset.boss!);
     });
 
-    scopeEl.querySelector('#btn-open-script-fix')?.addEventListener('click', () => {
-      activeTab = 'roster';
-      renderApp();
+    scopeEl.querySelectorAll('.btn-open-script-fix').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = 'roster';
+        renderApp();
+      });
     });
   };
   bindResultButtons(container);
@@ -904,7 +932,7 @@ function renderApp(): void {
           <div>
             <h1 class="brand-title">
               아스트라 기공단: 전술각인
-              <span class="badge badge-blue">v1.3</span>
+              <span class="badge badge-blue">v1.4</span>
               <span class="badge" title="전술 코드 본인 판별용 고유 계정 ID">${realState.accountId} · rev #${realState.stateRevision}</span>
             </h1>
             <div class="brand-sub">전술형 자동 레이드 시뮬레이터 · 샌드박스 모의전 · 100% 결정론 원소 대장간</div>

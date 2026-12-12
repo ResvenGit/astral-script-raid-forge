@@ -21,13 +21,16 @@ export const DEF_CONSTANT_K = 30;
 export const CRIT_MULTIPLIER = 2.0;
 export const BOSS_PROTECTED_BY_ADDS_MULT = 0.4; // 잡몹 생존 시 보스 피해 60% 경감
 
-/** 스탯 포인트당 증가치 (STAT_BALANCE 모델 기반) */
+export const CRIT_RATING_K = 120;
+export const HASTE_K = 100;
+
+/** 스탯 포인트당 증가치 (점감 곡선 기반 재설계) */
 export const POINT_VALUES = {
-  hp: 6.86,
-  atk: 1.0,
-  def: 2.4,
-  crit: 0.035, // 3.5%p (UI 체감 밸런스 보정)
-  cdr: 0.03,   // 3.0%p
+  hp: 8.0,
+  atk: 1.2,
+  def: 2.5,
+  critRating: 10, // 5% + 80% * R/(R+120) 점감
+  haste: 7,       // CDR = H/(H+100) 점감 (어느 구간이든 포인트당 행동빈도 +7% 일정)
 };
 
 export const BASE_STATS: StatBlock = {
@@ -35,7 +38,9 @@ export const BASE_STATS: StatBlock = {
   atk: 10,
   def: 5,
   critRate: 0.05,
+  critRating: 0,
   cdr: 0,
+  haste: 0,
   elementAmp: 0,
   healBonus: 0,
   debuffResist: 0,
@@ -50,17 +55,17 @@ export const GRADE_MULT: Record<MaterialGrade, number> = {
 };
 
 export const GRADE_LABELS: Record<MaterialGrade, string> = {
-  low: '하급',
-  mid: '중급',
-  high: '상급',
-  epic: '에픽',
+  low: '1단계',
+  mid: '2단계',
+  high: '3단계',
+  epic: '4단계',
 };
 
 export const GRADE_COLORS: Record<MaterialGrade, string> = {
-  low: '#94a3b8',
-  mid: '#38bdf8',
-  high: '#c084fc',
-  epic: '#fbbf24',
+  low: '#64748b',
+  mid: '#0284c7',
+  high: '#7c3aed',
+  epic: '#d97706',
 };
 
 export const CATEGORY_LABELS: Record<MaterialCategory, string> = {
@@ -72,14 +77,14 @@ export const CATEGORY_LABELS: Record<MaterialCategory, string> = {
   mana: '마력재',
 };
 
-/** 실제 개별 재료 표시 이름 (슬롯/필터는 CATEGORY_LABELS 유지, 개별 재료는 구체적 이름으로 표시) */
+/** 실제 개별 재료 표시 이름 (1~2단계 기본 재료, 3~4단계 정제 재료 — 추후 확장/교체 용이) */
 const MATERIAL_ITEM_NAMES: Record<MaterialCategory, Record<MaterialGrade, string>> = {
-  mineral: { low: '광물', mid: '주괴', high: '정련 주괴', epic: '성광 주괴' },
-  gem: { low: '석재', mid: '마석', high: '보석', epic: '성좌 보석' },
-  wood: { low: '식물', mid: '목재', high: '고목', epic: '세계수 가지' },
-  leather: { low: '천', mid: '가죽', high: '강화 가죽', epic: '성광 비단' },
-  beast: { low: '짐승 뼈', mid: '깃털', high: '맹수 가시', epic: '용의 비늘' },
-  mana: { low: '마력 파편', mid: '마력 정수', high: '마력 핵', epic: '아스트랄 코어' },
+  mineral: { low: '광물', mid: '광물', high: '주괴', epic: '주괴' },
+  gem: { low: '석재', mid: '석재', high: '보석', epic: '보석' },
+  wood: { low: '식물', mid: '식물', high: '목재', epic: '목재' },
+  leather: { low: '천', mid: '천', high: '가죽', epic: '가죽' },
+  beast: { low: '짐승 뼈', mid: '짐승 뼈', high: '짐승 가시', epic: '짐승 가시' },
+  mana: { low: '마력 파편', mid: '마력 파편', high: '마력 정수', epic: '마력 정수' },
 };
 
 export function getMaterialDisplayName(category: MaterialCategory, grade: MaterialGrade): string {
@@ -100,7 +105,9 @@ const STAT_DISPLAY_META: Record<keyof StatBlock, { label: string; isPercent: boo
   atk: { label: '공격력', isPercent: false },
   def: { label: '방어력', isPercent: false },
   critRate: { label: '치명타', isPercent: true },
+  critRating: { label: '치명레이팅', isPercent: false },
   cdr: { label: '쿨감', isPercent: true },
+  haste: { label: '스킬가속', isPercent: false },
   elementAmp: { label: '속성증폭', isPercent: true },
   healBonus: { label: '치유효율', isPercent: true },
   debuffResist: { label: '상태저항', isPercent: true },
@@ -124,6 +131,7 @@ export function formatStatBlockKo(stats: Partial<StatBlock>): string {
 
 export const SKILL_TAG_LABELS: Record<SkillTag, string> = {
   taunt: '#대상제어',
+  deaggro: '#위협완화',
   shield: '#피해경감',
   heal: '#복구',
   cleanse: '#상태관리',
@@ -142,6 +150,11 @@ export const SKILL_TAG_DESCRIPTIONS: Record<SkillTag, { role: string; singleDesc
     role: '어그로 확보 · 도발 공격',
     singleDesc: '보스에게 피해를 주고 위협수치(어그로)를 강제로 1위로 끌어와 탱킹을 유지합니다.',
     aoeDesc: '보스와 소환 잡몹 모두를 도발하며 광역 피해를 입히고 위협수치를 1위로 확보합니다.',
+  },
+  deaggro: {
+    role: '어그로 감소 · 위협 회피',
+    singleDesc: '시전자 자신의 위협수치(어그로)를 즉시 55% 낮추고 소량의 방어막을 둘러 보스 타겟팅에서 벗어납니다.',
+    aoeDesc: '선봉 탱커를 제외한 아군 전체의 위협수치를 40% 낮추어 어그로가 탱커에게 안정적으로 유지되게 돕습니다.',
   },
   shield: {
     role: '방어막 생성 · 버스터 방어',
@@ -178,6 +191,7 @@ export const CONDITION_LABELS: Record<ConditionType, string> = {
   ally_silenced: '침묵 걸린 아군 존재',
   ally_has_dot: '지속피해(DOT) 아군 존재',
   self_not_top_aggro: '자신이 어그로 1위 아님',
+  self_is_top_aggro: '자신이 어그로 1위임',
   boss_charging: '보스 강공격 전조 중',
   adds_alive: '소환 잡몹 존재',
 };
@@ -246,6 +260,17 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     critBonus: 0,
     aggroMult: 4.5,
   },
+  shadow_step: {
+    id: 'shadow_step',
+    name: '은신의 베일',
+    tag: 'deaggro',
+    scope: 'single',
+    element: 'wind',
+    cooldown: 7.0,
+    power: 1.4,
+    critBonus: 0,
+    aggroMult: 0,
+  },
   aegis_barrier: {
     id: 'aegis_barrier',
     name: '수호의 방벽',
@@ -277,7 +302,7 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     cooldown: 4.5,
     power: 2.8,
     critBonus: 0.05,
-    aggroMult: 0.7,
+    aggroMult: 0.55,
   },
   group_heal: {
     id: 'group_heal',
@@ -288,7 +313,7 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     cooldown: 8.5,
     power: 1.85,
     critBonus: 0.05,
-    aggroMult: 0.8,
+    aggroMult: 0.6,
   },
   revive_light: {
     id: 'revive_light',
@@ -409,6 +434,35 @@ export const BOSSES: BossDef[] = [
     dropBias: { preferredElement: 'water', preferredCategories: ['wood', 'gem'], epicChance: 0 },
   },
   {
+    id: 'lethe',
+    tier: 2,
+    name: '망각의 감시자 레테',
+    title: '특수 균열 · 각인 초기화석 수호자',
+    lore: '기억과 각인을 지우는 특수 균열의 파수꾼. 침묵과 지속피해로 전술을 교란하지만, 격파 시 캐릭터 스탯을 초기화하는 [각인 초기화석]을 확정 드랍합니다.',
+    element: 'none',
+    recommendedLevel: 4,
+    hp: 2550,
+    atk: 60,
+    def: 12,
+    basicAttackInterval: 2.9,
+    phase2HpRatio: 0.5,
+    phase2CooldownMult: 0.72,
+    targetTimeSec: 115,
+    xpReward: 260,
+    accentColor: '#ec4899',
+    patterns: [
+      { id: 'oblivion_silence', name: '망각의 침묵', category: 'silence_cc', firstCast: 10, interval: 19, telegraphSec: 2.5, powerMult: 1.0, statusDuration: 5.5 },
+      { id: 'memory_drain', name: '기억 침식', category: 'dot_env', firstCast: 18, interval: 18, telegraphSec: 2.5, powerMult: 0.9, dotTicks: 3 },
+      { id: 'amnesia_wave', name: '망각의 파동', category: 'aoe_threat', firstCast: 28, interval: 22, telegraphSec: 3.2, powerMult: 1.55 },
+    ],
+    challenges: [
+      { id: 'lethe_nodeath', title: '온전한 기억', description: '전원 생존으로 격파', type: 'no_death', value: 0 },
+      { id: 'lethe_3man', title: '소수 각인', description: '3인 이하 파티로 격파', type: 'max_party_size', value: 3 },
+      { id: 'lethe_speed', title: '신속 탈환', description: '90초 이내로 격파', type: 'speed_clear', value: 90 },
+    ],
+    dropBias: { preferredElement: 'none', preferredCategories: ['mana', 'wood'], epicChance: 0.03, dropsResetStone: true },
+  },
+  {
     id: 'shadow_summoner',
     tier: 3,
     name: '소환사 그림자',
@@ -495,6 +549,68 @@ export const BOSSES: BossDef[] = [
       { id: 'astra_3man', title: '전설의 기공단', description: '3인 이하 파티로 격파', type: 'max_party_size', value: 3 },
     ],
     dropBias: { preferredElement: 'wind', preferredCategories: ['mana', 'gem'], epicChance: 0.28 },
+  },
+  {
+    id: 'nemesis',
+    tier: 6,
+    name: '심연의 처형자 네메시스',
+    title: '고난이도 제6균열 · 어그로 교란과 회복 억제',
+    lore: '스펙만으로 밀어붙이는 파티를 처형하는 전술 보스. 선봉의 어그로를 지워버린 직후 처형 버스터를 꽂고, 회복 억제로 무지성 치유를 봉쇄합니다.',
+    element: 'fire',
+    recommendedLevel: 10,
+    hp: 8800,
+    atk: 128,
+    def: 32,
+    basicAttackInterval: 2.5,
+    phase2HpRatio: 0.5,
+    phase2CooldownMult: 0.68,
+    targetTimeSec: 155,
+    xpReward: 1200,
+    accentColor: '#e11d48',
+    patterns: [
+      { id: 'aggro_shatter', name: '위협 파쇄 (어그로 초기화)', category: 'aggro_reset', firstCast: 9, interval: 18, telegraphSec: 2.2, powerMult: 0.8, comboFollowupId: 'execution_blow', comboDelaySec: 2.8 },
+      { id: 'execution_blow', name: '처형 일격', category: 'single_buster', firstCast: 15, interval: 17, telegraphSec: 2.8, powerMult: 3.1 },
+      { id: 'curse_antiheal', name: '심연의 낙인 (회복 억제)', category: 'heal_block', firstCast: 22, interval: 22, telegraphSec: 2.5, powerMult: 0.9, statusDuration: 7.0 },
+      { id: 'abyss_cleave', name: '심연 대절단', category: 'aoe_threat', firstCast: 34, interval: 23, telegraphSec: 3.4, powerMult: 1.95 },
+    ],
+    challenges: [
+      { id: 'nemesis_nodeath', title: '처형 회피', description: '전원 생존으로 격파', type: 'no_death', value: 0 },
+      { id: 'nemesis_speed', title: '심연 제압', description: '130초 이내로 격파', type: 'speed_clear', value: 130 },
+      { id: 'nemesis_counter', title: '역상성 극한', description: '바람 속성 대원 1명 이상 포함 격파', type: 'counter_element', value: 1 },
+    ],
+    dropBias: { preferredElement: 'fire', preferredCategories: ['mineral', 'mana'], epicChance: 0.38 },
+  },
+  {
+    id: 'architect',
+    tier: 7,
+    name: '공허의 설계자 아키텍트',
+    title: '최종 시험대 제7균열 · 모든 기믹의 집대성',
+    lore: '위협 교란, 회복 억제, 침묵, 하수인 보호막, 광역 연계 콤보를 모두 쏟아붓는 최종 전술 시험대. 완벽한 4인 스크립트 시너지와 상성·장비 세팅이 필수입니다.',
+    element: 'none',
+    recommendedLevel: 10,
+    hp: 12500,
+    atk: 148,
+    def: 38,
+    basicAttackInterval: 2.4,
+    phase2HpRatio: 0.5,
+    phase2CooldownMult: 0.66,
+    targetTimeSec: 170,
+    xpReward: 1800,
+    accentColor: '#7c3aed',
+    patterns: [
+      { id: 'void_aggro_wipe', name: '인과 단절 (어그로 교란)', category: 'aggro_reset', firstCast: 8, interval: 19, telegraphSec: 2.2, powerMult: 0.9 },
+      { id: 'architect_buster', name: '붕괴 선고', category: 'single_buster', firstCast: 13, interval: 15, telegraphSec: 2.6, powerMult: 3.25 },
+      { id: 'void_antiheal', name: '엔트로피 저주 (회복 억제)', category: 'heal_block', firstCast: 19, interval: 21, telegraphSec: 2.4, powerMult: 1.0, statusDuration: 7.5 },
+      { id: 'construct_summon', name: '수호 구조체 소환', category: 'summon', firstCast: 25, interval: 30, telegraphSec: 3.0, powerMult: 0, summonCount: 2 },
+      { id: 'void_silence', name: '회로 봉쇄 (침묵)', category: 'silence_cc', firstCast: 31, interval: 23, telegraphSec: 2.4, powerMult: 1.1, statusDuration: 5.5 },
+      { id: 'genesis_collapse', name: '세계 붕괴파', category: 'aoe_threat', firstCast: 39, interval: 24, telegraphSec: 3.5, powerMult: 2.1, comboFollowupId: 'architect_buster', comboDelaySec: 2.3 },
+    ],
+    challenges: [
+      { id: 'arch_nodeath', title: '완벽한 설계자', description: '전원 생존으로 격파', type: 'no_death', value: 0 },
+      { id: 'arch_speed', title: '초월 전술', description: '145초 이내로 격파', type: 'speed_clear', value: 145 },
+      { id: 'arch_3man', title: '삼위일체', description: '3인 이하 파티로 격파', type: 'max_party_size', value: 3 },
+    ],
+    dropBias: { preferredElement: 'none', preferredCategories: ['mana', 'gem'], epicChance: 0.45, dropsResetStone: true },
   },
 ];
 

@@ -40,7 +40,7 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
   container.innerHTML = `
     <div class="panel">
       <div class="panel-title">
-        <span>📦 보유 재료 창고 (${filteredCount} / 총 ${totalCount}개)</span>
+        <span>📦 보유 재료 창고 (${filteredCount} / 총 ${totalCount}개) · <span class="badge badge-purple">💎 각인 초기화석 ×${state.statResetStones}</span></span>
         <div class="filter-bar">
           <select id="mat-filter-cat">
             <option value="all" ${matFilterCategory === 'all' ? 'selected' : ''}>전체 종류</option>
@@ -102,7 +102,7 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
             <div class="card" style="border-left: 4px solid ${boss.accentColor}">
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <div>
-                  <span class="badge">티어 ${boss.tier} · 권장 Lv.${boss.recommendedLevel}</span>
+                  <span class="badge">${boss.dropBias.dropsResetStone ? '💎 특수' : `티어 ${boss.tier}`} · 권장 Lv.${boss.recommendedLevel}</span>
                   <strong style="margin-left:6px; font-size:1rem;">${ELEMENT_ICONS[boss.element]} ${boss.name}</strong>
                 </div>
                 <span class="badge badge-gold">
@@ -115,7 +115,8 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
                 드랍 편향: <strong style="color:${ELEMENT_COLORS[boss.dropBias.preferredElement]}">${
                   ELEMENT_LABELS[boss.dropBias.preferredElement]
                 }</strong> · ${boss.dropBias.preferredCategories.map((c) => CATEGORY_LABELS[c]).join(', ')}
-                ${boss.dropBias.epicChance > 0 ? ' · <strong style="color:var(--accent-gold)">에픽 드랍 가능</strong>' : ''}
+                ${boss.dropBias.epicChance > 0 ? ' · <strong style="color:var(--accent-gold)">4단계 재료 드랍 가능</strong>' : ''}
+                ${boss.dropBias.dropsResetStone ? ' · <strong style="color:var(--accent-purple)">💎 각인 초기화석 확정 드랍</strong>' : ''}
               </div>
               <div style="display:flex; flex-direction:column; gap:4px;">
                 ${boss.challenges

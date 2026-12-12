@@ -27,8 +27,11 @@ export function createInitialSaveState(): SaveState {
     roster,
     activePartyIds: roster.map((c) => c.id),
     materials: createInitialMaterials(),
+    statResetStones: 1,
     equipments: [],
     craftedSkills: [],
+    skillPresets: [],
+    equipmentPresets: [],
     bestiary: {},
     selectedBossId: 'ignis',
     fixedSeed: null,
@@ -70,7 +73,10 @@ export function loadSaveState(): SaveState {
       ...parsed,
       accountId: parsed.accountId || generateAccountId(),
       stateRevision: typeof parsed.stateRevision === 'number' ? parsed.stateRevision : 1,
+      statResetStones: typeof parsed.statResetStones === 'number' ? parsed.statResetStones : 1,
       materials: migratedMaterials,
+      skillPresets: Array.isArray(parsed.skillPresets) ? parsed.skillPresets : [],
+      equipmentPresets: Array.isArray(parsed.equipmentPresets) ? parsed.equipmentPresets : [],
       recentRaids: Array.isArray(parsed.recentRaids) ? parsed.recentRaids : [],
     };
   } catch {
