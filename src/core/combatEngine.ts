@@ -36,7 +36,8 @@ import type {
 interface RuntimeUnit {
   config: CharacterConfig;
   stats: StatBlock;
-  element: ElementType;
+  attackElement: ElementType;
+  defenseElement: ElementType;
   hp: number;
   maxHp: number;
   shield: number;
@@ -100,7 +101,7 @@ export function runCombatSimulation(params: {
   const rng = new SeededRNG(seed);
 
   const units: RuntimeUnit[] = partyConfigs.map((cfg, idx) => {
-    const { stats, effectiveElement } = computeCharacterStats(cfg, equipments);
+    const { stats, attackElement, defenseElement } = computeCharacterStats(cfg, equipments);
     const skillReadyAt: Record<string, number> = { basic_attack: 0 };
     for (const sid of cfg.equippedSkillIds) {
       skillReadyAt[sid] = 0;
@@ -108,7 +109,8 @@ export function runCombatSimulation(params: {
     return {
       config: cfg,
       stats,
-      element: effectiveElement,
+      attackElement,
+      defenseElement,
       hp: stats.hp,
       maxHp: stats.hp,
       shield: 0,
@@ -148,6 +150,7 @@ export function runCombatSimulation(params: {
   const events: CombatEvent[] = [];
   const snapshots: ReplaySnapshot[] = [];
   const markers: FatalMarker[] = [];
+  const encounteredPatternIds = new Set<string>();
 
   let busterTotal = 0;
   let busterShielded = 0;
@@ -203,7 +206,8 @@ export function runCombatSimulation(params: {
       party: units.map((u) => ({
         id: u.config.id,
         name: u.config.name,
-        element: u.element,
+        element: u.attackElement,
+        defenseElement: u.defenseElement,
         hp: Math.max(0, Math.round(u.hp)),
         maxHp: u.maxHp,
         shield: Math.round(u.shield),
@@ -214,6 +218,17 @@ export function runCombatSimulation(params: {
         dotTicksLeft: u.dotTicksLeft,
         totalDamage: Math.round(u.totalDamage),
         totalHeal: Math.round(u.totalHeal),
+        skillCooldowns: u.config.equippedSkillIds.map((sid) => {
+          const sk = resolveSkill(sid, craftedSkills);
+          const totalSec = Math.max(1.2, sk.cooldown * (1 - u.stats.cdr));
+          const remainingSec = Math.max(0, Number(((u.skillReadyAt[sid] ?? 0) - t).toFixed(1)));
+          return {
+            skillId: sid,
+            name: sk.name,
+            remainingSec,
+            totalSec: Number(totalSec.toFixed(1)),
+          };
+        }),
       })),
     });
   };
@@ -260,7 +275,7 @@ export function runCombatSimulation(params: {
     isBuster = false
   ): { dealt: number; absorbed: number; killed: boolean } => {
     const defMult = defenseMitigation(target.stats.def);
-    const elMult = getElementIncomingMultiplier(target.element, attackerElement);
+    const elMult = getElementIncomingMultiplier(target.defenseElement, attackerElement);
     const incoming = Math.max(1, Math.round(rawAmount * defMult * elMult));
 
     const hadShield = target.shield > 0;
@@ -427,7 +442,8 @@ export function runCombatSimulation(params: {
     const critProb = Math.min(0.95, unit.stats.critRate + chosenSkill.critBonus);
     const isCrit = rng.chance(critProb);
     const critMult = isCrit ? CRIT_MULTIPLIER : 1.0;
-    const skillEl = chosenSkill.element !== 'none' ? chosenSkill.element : unit.element;
+    const skillEl = chosenSkill.element !== 'none' ? chosenSkill.element : unit.attackElement;
+    const baseStatAtk = chosenSkill.damageType === 'magical' ? unit.stats.mAtk : unit.stats.pAtk;
     const alive = getAliveUnits();
 
     if (chosenSkill.tag === 'damage' || chosenSkill.tag === 'taunt' || chosenSkill.tag === 'interrupt') {
@@ -441,7 +457,7 @@ export function runCombatSimulation(params: {
 
         // 잡몹 전부 타격
         for (const add of aliveAdds) {
-          const dmg = Math.max(1, Math.round(unit.stats.atk * chosenSkill.power * critMult));
+          const dmg = Math.max(1, Math.round(baseStatAtk * chosenSkill.power * critMult));
           add.hp -= dmg;
           totalDealt += dmg;
           targetsHit.push(add.id);
@@ -464,7 +480,7 @@ export function runCombatSimulation(params: {
         const addProt = adds.some((a) => a.alive) ? BOSS_PROTECTED_BY_ADDS_MULT : 1.0;
         const bossDmg = Math.max(
           1,
-          Math.round(unit.stats.atk * chosenSkill.power * defenseMitigation(boss.def) * elMult * critMult * addProt)
+          Math.round(baseStatAtk * chosenSkill.power * defenseMitigation(boss.def) * elMult * critMult * addProt)
         );
         bossHp = Math.max(0, bossHp - bossDmg);
         totalDealt += bossDmg;
@@ -495,7 +511,7 @@ export function runCombatSimulation(params: {
         // 단일 타격: 잡몹 있으면 잡몹 우선, 없으면 보스
         const addTarget = aliveAdds[0];
         if (addTarget && chosenSkill.tag !== 'taunt' && chosenSkill.tag !== 'interrupt') {
-          const dmg = Math.max(1, Math.round(unit.stats.atk * chosenSkill.power * critMult));
+          const dmg = Math.max(1, Math.round(baseStatAtk * chosenSkill.power * critMult));
           addTarget.hp -= dmg;
           unit.totalDamage += dmg;
           unit.aggro += dmg * chosenSkill.aggroMult;
@@ -531,7 +547,7 @@ export function runCombatSimulation(params: {
           const addProt = aliveAdds.length > 0 ? BOSS_PROTECTED_BY_ADDS_MULT : 1.0;
           const dmg = Math.max(
             1,
-            Math.round(unit.stats.atk * chosenSkill.power * defenseMitigation(boss.def) * elMult * critMult * addProt)
+            Math.round(baseStatAtk * chosenSkill.power * defenseMitigation(boss.def) * elMult * critMult * addProt)
           );
           bossHp = Math.max(0, bossHp - dmg);
           unit.totalDamage += dmg;
@@ -606,7 +622,7 @@ export function runCombatSimulation(params: {
       }
       checkBossPhase(t);
     } else if (chosenSkill.tag === 'deaggro') {
-      const shieldAmount = Math.round(unit.stats.atk * chosenSkill.power * 0.8);
+      const shieldAmount = Math.round(baseStatAtk * chosenSkill.power * 0.8);
       if (chosenSkill.scope === 'aoe') {
         const nonTanks = alive.filter((_, i) => i > 0);
         const targets = nonTanks.length > 0 ? nonTanks : [unit];
@@ -647,7 +663,7 @@ export function runCombatSimulation(params: {
         });
       }
     } else if (chosenSkill.tag === 'shield') {
-      const shieldAmount = Math.round(unit.stats.atk * chosenSkill.power * (1 + unit.stats.healBonus) * critMult);
+      const shieldAmount = Math.round(baseStatAtk * chosenSkill.power * (1 + unit.stats.healBonus) * critMult);
       const targets = chosenSkill.scope === 'aoe' ? alive : [unit];
       for (const target of targets) {
         target.shield = Math.round(Math.min(target.maxHp * 0.85, target.shield + shieldAmount));
@@ -673,7 +689,7 @@ export function runCombatSimulation(params: {
       if (chosenSkill.canRevive && deadUnit) {
         const reviveHp = Math.min(
           deadUnit.maxHp,
-          Math.max(25, Math.round(unit.stats.atk * chosenSkill.power * (1 + unit.stats.healBonus)))
+          Math.max(25, Math.round(baseStatAtk * chosenSkill.power * (1 + unit.stats.healBonus)))
         );
         deadUnit.alive = true;
         deadUnit.hp = reviveHp;
@@ -695,7 +711,7 @@ export function runCombatSimulation(params: {
           message: `🌟 ${unit.config.name}이(가) [${chosenSkill.name}]으로 ${deadUnit.config.name}을(를) 부활시켰습니다! (HP ${reviveHp})`,
         });
       } else {
-        const healAmount = Math.round(unit.stats.atk * chosenSkill.power * (1 + unit.stats.healBonus) * critMult);
+        const healAmount = Math.round(baseStatAtk * chosenSkill.power * (1 + unit.stats.healBonus) * critMult);
         const targets =
           chosenSkill.scope === 'aoe'
             ? alive
@@ -759,6 +775,7 @@ export function runCombatSimulation(params: {
 
   const executeBossPattern = (sp: ScheduledPattern, t: number) => {
     const p = sp.pattern;
+    encounteredPatternIds.add(p.id);
     const alive = getAliveUnits();
     if (alive.length === 0) return;
 
@@ -1115,7 +1132,7 @@ export function runCombatSimulation(params: {
       } else if (ch.type === 'no_death' && deathsCount === 0) {
         completedChallengeIds.push(ch.id);
       } else if (ch.type === 'counter_element' && weakEl) {
-        const weakCount = units.filter((u) => u.element === weakEl).length;
+        const weakCount = units.filter((u) => u.attackElement === weakEl || u.defenseElement === weakEl).length;
         if (weakCount >= ch.value) completedChallengeIds.push(ch.id);
       }
     }
@@ -1170,12 +1187,12 @@ export function runCombatSimulation(params: {
 
   const weakEl = getWeakElementAgainst(boss.element);
   if (weakEl && !victory) {
-    const weakMembers = units.filter((u) => u.element === weakEl);
+    const weakMembers = units.filter((u) => u.attackElement === weakEl || u.defenseElement === weakEl);
     if (weakMembers.length > 0) {
       diagnoses.push({
         severity: 'warning',
         title: `역상성 대원 출격 감지 (${weakMembers.map((m) => m.config.name).join(', ')})`,
-        suggestion: `원소 대장간에서 상성 우위 속성 장비를 제작해 장착하면 받는 피해 -30%, 가하는 피해 +30% 보정을 얻습니다.`,
+        suggestion: `원소 대장간에서 상성 우위 속성 무기/방어구를 제작해 장착하면 받는 피해 -30%, 가하는 피해 +30% 보정을 얻습니다.`,
       });
     }
   }
@@ -1201,6 +1218,7 @@ export function runCombatSimulation(params: {
     deathsCount,
     gimmickCounterRate,
     completedChallengeIds,
+    encounteredPatternIds: Array.from(encounteredPatternIds),
     events,
     snapshots,
     markers: markers.slice(0, 12),
@@ -1208,7 +1226,7 @@ export function runCombatSimulation(params: {
     partySummary: units.map((u) => ({
       id: u.config.id,
       name: u.config.name,
-      element: u.element,
+      element: u.attackElement,
       totalDamage: Math.round(u.totalDamage),
       totalHeal: Math.round(u.totalHeal),
       damageTaken: Math.round(u.damageTaken),

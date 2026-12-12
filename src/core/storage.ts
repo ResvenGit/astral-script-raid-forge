@@ -68,9 +68,58 @@ export function loadSaveState(): SaveState {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
+    // 구버전 세이브 로스터의 atk → pAtk/mAtk 자동 마이그레이션 및 baseElement 무속성 보정
+    const migratedRoster = parsed.roster.map((c) => {
+      const legacyPts = c.allocatedPoints as unknown as Record<string, number>;
+      const hasNew = typeof legacyPts.pAtk === 'number' && typeof legacyPts.mAtk === 'number';
+      const oldAtk = legacyPts.atk ?? 0;
+      const isMage = c.id === 'iris' || c.id === 'sera';
+      return {
+        ...c,
+        baseElement: 'none' as const,
+        allocatedPoints: hasNew
+          ? c.allocatedPoints
+          : {
+              hp: legacyPts.hp ?? 0,
+              pAtk: isMage ? 0 : oldAtk,
+              mAtk: isMage ? oldAtk : 0,
+              def: legacyPts.def ?? 0,
+              crit: legacyPts.crit ?? 0,
+              cdr: legacyPts.cdr ?? 0,
+            },
+      };
+    });
+
+    // 구버전 제작 장비의 atk → pAtk/mAtk 자동 마이그레이션
+    const migratedEquips = (parsed.equipments ?? []).map((eq) => {
+      const st = eq.stats as unknown as Record<string, number>;
+      if (typeof st.atk === 'number') {
+        const next = { ...st };
+        if (eq.recipeId === 'staff' || eq.recipeId === 'phantom_orb' || eq.recipeId === 'mage_robe') {
+          next.mAtk = (next.mAtk ?? 0) + st.atk;
+        } else {
+          next.pAtk = (next.pAtk ?? 0) + st.atk;
+        }
+        delete next.atk;
+        return { ...eq, stats: next };
+      }
+      return eq;
+    });
+
+    // 구버전 제작 스킬 구슬의 damageType 보정
+    const migratedSkills = (parsed.craftedSkills ?? []).map((sk) => ({
+      ...sk,
+      damageType:
+        sk.damageType ??
+        (sk.tag === 'taunt' || sk.tag === 'deaggro' ? ('physical' as const) : ('magical' as const)),
+    }));
+
     return {
       ...createInitialSaveState(),
       ...parsed,
+      roster: migratedRoster,
+      equipments: migratedEquips,
+      craftedSkills: migratedSkills,
       accountId: parsed.accountId || generateAccountId(),
       stateRevision: typeof parsed.stateRevision === 'number' ? parsed.stateRevision : 1,
       statResetStones: typeof parsed.statResetStones === 'number' ? parsed.statResetStones : 1,

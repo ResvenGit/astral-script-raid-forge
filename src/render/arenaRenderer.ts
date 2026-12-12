@@ -50,6 +50,9 @@ interface Particle {
 export class ArenaRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private logicalW = 640;
+  private logicalH = 380;
+  private dpr = 2;
   private result: CombatResult | null = null;
   private boss: BossDef | null = null;
 
@@ -83,6 +86,11 @@ export class ArenaRenderer {
     this.ctx = canvas.getContext('2d')!;
     this.onTickCallback = onTick;
     this.onCompleteCallback = onComplete;
+
+    // PC 및 HiDPI 환경에서 흐림 없이 초선명 렌더링 (최소 2x 백버퍼: 1280x760)
+    this.dpr = Math.min(3, Math.max(2, typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2));
+    this.canvas.width = Math.round(this.logicalW * this.dpr);
+    this.canvas.height = Math.round(this.logicalH * this.dpr);
   }
 
   public loadCombat(result: CombatResult, boss: BossDef, autoPlay = true): void {
@@ -158,16 +166,16 @@ export class ArenaRenderer {
   }
 
   private getUnitPosition(index: number, total: number): { x: number; y: number } {
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    const spacing = Math.min(72, (h - 90) / Math.max(1, total));
-    const startY = h / 2 - ((total - 1) * spacing) / 2 + 12;
-    const x = w * 0.2 + (index % 2 === 0 ? 18 : -16);
+    const w = this.logicalW;
+    const h = this.logicalH;
+    const spacing = Math.min(76, (h - 84) / Math.max(1, total));
+    const startY = h / 2 - ((total - 1) * spacing) / 2 + 16;
+    const x = Math.max(150, w * 0.28);
     return { x, y: startY + index * spacing };
   }
 
   private getBossPosition(): { x: number; y: number } {
-    return { x: this.canvas.width * 0.77, y: this.canvas.height * 0.52 };
+    return { x: this.logicalW * 0.78, y: this.logicalH * 0.54 };
   }
 
   private getCurrentSnapshot(): ReplaySnapshot | null {
@@ -388,10 +396,11 @@ export class ArenaRenderer {
 
   private render(): void {
     const ctx = this.ctx;
-    const w = this.canvas.width;
-    const h = this.canvas.height;
+    const w = this.logicalW;
+    const h = this.logicalH;
 
     ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // 카메라 쉐이크
     if (this.shakeTimer > 0) {
       const dx = (Math.random() - 0.5) * this.shakeIntensity * 2;
@@ -546,6 +555,33 @@ export class ArenaRenderer {
       if (unit.shield > 0) {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(barX, barY - 3, barW * Math.min(1, unit.shield / unit.maxHp), 2.5);
+      }
+
+      // 캐릭터 좌측에 장착 스킬별 실시간 쿨타임 미니 HUD 표시 (HiDPI 선명 렌더링)
+      if (unit.alive && unit.skillCooldowns && unit.skillCooldowns.length > 0) {
+        const cdW = 108;
+        const cdX = Math.max(10, pos.x - 28 - cdW);
+        const cdYStart = pos.y - 19;
+        unit.skillCooldowns.slice(0, 3).forEach((cd, sIdx) => {
+          const cy = cdYStart + sIdx * 13;
+          const ready = cd.remainingSec <= 0.05;
+          const progress = ready ? 1 : Math.max(0, 1 - cd.remainingSec / Math.max(0.1, cd.totalSec));
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          ctx.fillRect(cdX, cy, cdW, 11);
+          ctx.fillStyle = ready ? 'rgba(56, 217, 169, 0.35)' : 'rgba(56, 189, 248, 0.32)';
+          ctx.fillRect(cdX, cy, cdW * progress, 11);
+          ctx.strokeStyle = ready ? 'rgba(56, 217, 169, 0.65)' : 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cdX, cy, cdW, 11);
+
+          ctx.font = 'bold 9px sans-serif';
+          ctx.fillStyle = ready ? '#a7f3d0' : '#cbd5e1';
+          ctx.textAlign = 'left';
+          ctx.fillText(cd.name.slice(0, 6), cdX + 4, cy + 8.5);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = ready ? '#34d399' : '#93c5fd';
+          ctx.fillText(ready ? 'OK' : `${cd.remainingSec.toFixed(1)}s`, cdX + cdW - 4, cy + 8.5);
+        });
       }
 
       ctx.restore();

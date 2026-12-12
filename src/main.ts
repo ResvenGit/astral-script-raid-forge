@@ -19,6 +19,7 @@ import { generateBossRewards, grantXpToCharacter, mergeMaterials } from './core/
 import { createInitialSaveState, loadSaveState, persistSaveState, resetSaveState } from './core/storage';
 import type { CombatResult, MaterialItem, ReplaySnapshot, SaveState, TacticalRank } from './core/types';
 import { ArenaRenderer } from './render/arenaRenderer';
+import { helpButtonHtml, initGlobalHelpTips } from './ui/helpTip';
 import { renderBestiaryTab } from './ui/tabs/bestiaryTab';
 import { renderForgeTab } from './ui/tabs/forgeTab';
 import { renderRosterTab } from './ui/tabs/rosterTab';
@@ -295,14 +296,22 @@ function finalizeLiveRaidResult(result: CombatResult): void {
     }
   }
 
+  // 승패와 무관하게 전투에서 겪은 보스 패턴은 도감에 영구 해금
+  const bestiaryRec = realState.bestiary[boss.id] ?? {
+    clears: 0,
+    bestRank: 'F' as TacticalRank,
+    bestTimeSec: null,
+    completedChallenges: [],
+    discoveredDrops: [],
+    discoveredPatterns: [],
+  };
+  bestiaryRec.discoveredPatterns = Array.from(
+    new Set([...(bestiaryRec.discoveredPatterns ?? []), ...result.encounteredPatternIds])
+  );
+  realState.bestiary[boss.id] = bestiaryRec;
+
   if (result.victory) {
-    const prev = realState.bestiary[boss.id] ?? {
-      clears: 0,
-      bestRank: 'F' as TacticalRank,
-      bestTimeSec: null,
-      completedChallenges: [],
-      discoveredDrops: [],
-    };
+    const prev = bestiaryRec;
     const newChallenges = result.completedChallengeIds.filter(
       (cid) => !prev.completedChallenges.includes(cid)
     );
@@ -398,7 +407,6 @@ function updateLiveHud(time: number, snap: ReplaySnapshot): void {
   const hpText = document.querySelector<HTMLElement>('#live-boss-hp-text');
   const phaseBadge = document.querySelector<HTMLElement>('#live-boss-phase');
   const timeLabel = document.querySelector<HTMLElement>('#bb-time-label');
-  const progressBar = document.querySelector<HTMLElement>('#live-progress-fill');
   const slider = document.querySelector<HTMLInputElement>('#bb-slider');
 
   if (hpFill) hpFill.style.width = `${(snap.bossHp / Math.max(1, snap.bossMaxHp)) * 100}%`;
@@ -408,11 +416,12 @@ function updateLiveHud(time: number, snap: ReplaySnapshot): void {
     phaseBadge.style.color = snap.bossPhase === 2 ? '#ef4444' : '#6b7280';
   }
   if (slider) slider.value = String(time.toFixed(1));
-  if (progressBar && activeRes) {
-    progressBar.style.width = `${Math.min(100, (time / Math.max(0.1, activeRes.durationSec)) * 100)}%`;
-  }
   if (timeLabel && activeRes) {
-    timeLabel.textContent = `${time.toFixed(1)}s / ${activeRes.durationSec.toFixed(1)}s`;
+    // 실전 모드에서는 총 종료 시간 스포일러 없이 현재 경과 시간만 표시
+    timeLabel.textContent =
+      raidMode === 'live'
+        ? `⏱ ${time.toFixed(1)}s`
+        : `${time.toFixed(1)}s / ${activeRes.durationSec.toFixed(1)}s`;
   }
 }
 
@@ -553,6 +562,7 @@ function renderRaidTab(container: HTMLElement): void {
       <div class="segmented-control">
         <button id="btn-mode-live" class="seg-btn ${isLive ? 'active-live' : ''}">⚔️ 실전 레이드 출격</button>
         <button id="btn-mode-replay" class="seg-btn ${!isLive ? 'active-replay' : ''}">🧪 전술 시뮬레이션 (모의전)</button>
+        ${helpButtonHtml('raid_modes')}
       </div>
       <div class="mode-desc">
         ${
@@ -647,7 +657,7 @@ function renderRaidTab(container: HTMLElement): void {
       </div>
 
       <div class="arena-wrap">
-        <canvas id="arena-canvas" class="arena-canvas" width="960" height="330" style="${
+        <canvas id="arena-canvas" class="arena-canvas" width="640" height="380" style="${
           !isLive && activeRes ? 'cursor:pointer;' : ''
         }" title="${!isLive && activeRes ? '클릭하여 재생/일시정지 토글' : ''}"></canvas>
         <div id="play-state-overlay" class="play-state-overlay" aria-hidden="true"></div>
@@ -657,21 +667,20 @@ function renderRaidTab(container: HTMLElement): void {
         activeRes
           ? isLive
             ? `
-          <div class="blackbox-controls">
-            <span class="badge badge-blue">실전 진행 중 · 시드 #${activeRes.seed}</span>
-            <div style="display:flex; gap:6px;">
-              ${[1, 2]
-                .map(
-                  (spd) =>
-                    `<button class="btn btn-sm btn-speed ${activeSpeed === spd ? 'btn-primary' : ''}" data-spd="${spd}">${spd}x</button>`
-                )
-                .join('')}
+          <div class="blackbox-controls" style="justify-content:space-between;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="badge badge-blue">${liveFinished ? '실전 종료' : '실전 진행 중'} · 시드 #${activeRes.seed}</span>
+              <div style="display:flex; gap:6px;">
+                ${[1, 2]
+                  .map(
+                    (spd) =>
+                      `<button class="btn btn-sm btn-speed ${activeSpeed === spd ? 'btn-primary' : ''}" data-spd="${spd}">${spd}x</button>`
+                  )
+                  .join('')}
+              </div>
             </div>
-            <div class="live-progress-track">
-              <div id="live-progress-fill" class="live-progress-fill" style="width:${liveFinished ? '100%' : '0%'};"></div>
-            </div>
-            <span id="bb-time-label" class="muted" style="min-width:92px; text-align:right;">
-              ${liveFinished ? `${activeRes.durationSec.toFixed(1)}s` : '0.0s'} / ${activeRes.durationSec.toFixed(1)}s
+            <span id="bb-time-label" class="muted" style="font-weight:600;">
+              ⏱ ${liveFinished ? `${activeRes.durationSec.toFixed(1)}s` : '0.0s'}
             </span>
           </div>
           ${
@@ -932,16 +941,14 @@ function renderApp(): void {
           <div>
             <h1 class="brand-title">
               아스트라 기공단: 전술각인
-              <span class="badge badge-blue">v1.4</span>
-              <span class="badge" title="전술 코드 본인 판별용 고유 계정 ID">${realState.accountId} · rev #${realState.stateRevision}</span>
+              <span class="badge badge-blue">v1.5</span>
             </h1>
-            <div class="brand-sub">전술형 자동 레이드 시뮬레이터 · 샌드박스 모의전 · 100% 결정론 원소 대장간</div>
           </div>
         </div>
         <div class="header-actions">
-          <button id="btn-sound" class="btn btn-sm">${realState.soundEnabled ? '🔊 SFX 켜짐' : '🔇 SFX 꺼짐'}</button>
-          <button id="btn-export-save" class="btn btn-sm">💾 세이브 내보내기</button>
-          <button id="btn-import-save" class="btn btn-sm">📂 세이브 불러오기</button>
+          <button id="btn-sound" class="btn btn-sm">${realState.soundEnabled ? '🔊 효과음' : '🔇 음소거'}</button>
+          <button id="btn-export-save" class="btn btn-sm">💾 저장</button>
+          <button id="btn-import-save" class="btn btn-sm">📂 복원</button>
           <input id="input-import-save" type="file" accept=".json,application/json" style="display:none;" />
           <button id="btn-reset-save" class="btn btn-danger btn-sm">♻️ 초기화</button>
         </div>
@@ -952,15 +959,16 @@ function renderApp(): void {
 
       <div class="tab-bar-wrap">
         <nav class="tab-bar">
-          <button class="tab-btn ${activeTab === 'raid' ? 'active' : ''}" data-tab="raid">⚔️ 레이드 작전실</button>
-          <button class="tab-btn ${activeTab === 'roster' ? 'active' : ''}" data-tab="roster">⚡ 기공단 & 전술각인</button>
-          <button class="tab-btn ${activeTab === 'forge' ? 'active' : ''}" data-tab="forge">🔨 원소 대장간 & 해체</button>
-          <button class="tab-btn ${activeTab === 'bestiary' ? 'active' : ''}" data-tab="bestiary">📖 균열 도감 & 재료</button>
+          <button class="tab-btn ${activeTab === 'raid' ? 'active' : ''}" data-tab="raid">⚔️ 레이드</button>
+          <button class="tab-btn ${activeTab === 'roster' ? 'active' : ''}" data-tab="roster">⚡ 기공단</button>
+          <button class="tab-btn ${activeTab === 'forge' ? 'active' : ''}" data-tab="forge">🔨 대장간</button>
+          <button class="tab-btn ${activeTab === 'bestiary' ? 'active' : ''}" data-tab="bestiary">📖 도감</button>
         </nav>
-        <div class="element-chart-pill" title="상성 우세 시 피해 +30% / 받는 피해 -30%, 상성 열세 시 반대">
+        <div class="element-chart-pill">
           <span>상성</span>
           <strong>🔥불 ▶ 🌪️바람 ▶ ⛰️땅 ▶ 💧물 ▶ 🔥불</strong>
           <span>(±30%)</span>
+          ${helpButtonHtml('element_rules')}
         </div>
       </div>
 
@@ -1090,4 +1098,5 @@ function renderApp(): void {
   }
 }
 
+initGlobalHelpTips();
 renderApp();

@@ -14,22 +14,42 @@ describe('아스트라 기공단 코어 엔진 검증', () => {
     expect(getElementDamageMultiplier('wind', 'fire').mult).toBeCloseTo(0.7);
   });
 
-  it('크래프팅 상쇄(불↔땅, 물↔바람) 및 4중 동조(+35%) 계산', () => {
-    const cancelled = resolveCraftElement(['fire', 'earth', 'water', 'wind']);
-    expect(cancelled.finalElement).toBe('none');
-    expect(cancelled.cancelledPairs.length).toBe(2);
+  it('상성 기반 단방향 상쇄(불3+물1→불2, 물3+불1→물3) 및 점감 동조(+10/+17/+22%) 계산', () => {
+    // 물이 불을 상쇄 → 불 3개 중 1개 상쇄되어 불2 (+10%)
+    const fireSuppressed = resolveCraftElement(['fire', 'fire', 'fire', 'water']);
+    expect(fireSuppressed.finalElement).toBe('fire');
+    expect(fireSuppressed.synergyCount).toBe(2);
+    expect(fireSuppressed.synergyBonus).toBe(0.1);
 
-    const fourSync = resolveCraftElement(['fire', 'fire', 'fire', 'fire']);
-    expect(fourSync.finalElement).toBe('fire');
-    expect(fourSync.synergyBonus).toBe(0.35);
+    // 불은 물을 상쇄하지 못함 → 물3 그대로 (+17%)
+    const waterIntact = resolveCraftElement(['water', 'water', 'water', 'fire']);
+    expect(waterIntact.finalElement).toBe('water');
+    expect(waterIntact.synergyCount).toBe(3);
+    expect(waterIntact.synergyBonus).toBe(0.17);
 
+    // 바람2 + 물1 + 땅1 → 주력 바람(2), 천적 불 없음 → 상쇄 0건, 바람2 (+10%)
+    const windDominant = resolveCraftElement(['wind', 'wind', 'water', 'earth']);
+    expect(windDominant.finalElement).toBe('wind');
+    expect(windDominant.cancelledPairs.length).toBe(0);
+    expect(windDominant.synergyCount).toBe(2);
+    expect(windDominant.synergyBonus).toBe(0.1);
+
+    // 바람2 + 물2 → 동수 → 무속성, 시너지 0%
+    const tieRes = resolveCraftElement(['wind', 'wind', 'water', 'water']);
+    expect(tieRes.finalElement).toBe('none');
+    expect(tieRes.synergyCount).toBe(0);
+    expect(tieRes.synergyBonus).toBe(0);
+
+    // 4개 일치 → +22% (이름에 'x중 공명' 없음)
     const preview = previewEquipmentCraft('greatsword', [
       { category: 'mineral', element: 'fire', grade: 'low' },
       { category: 'mineral', element: 'fire', grade: 'low' },
       { category: 'mineral', element: 'fire', grade: 'low' },
       { category: 'leather', element: 'fire', grade: 'low' },
     ]);
-    expect(preview.stats.atk).toBeCloseTo(6 * 1.35);
+    expect(preview.resolution.synergyBonus).toBe(0.22);
+    expect(preview.previewName).toBe('업화의 대검');
+    expect(preview.stats.pAtk).toBeCloseTo(7.5 * 1.22);
   });
 
   it('동일 시드(Deterministic Seed) 전투 결과 100% 재현성', () => {
@@ -89,19 +109,28 @@ describe('아스트라 기공단 코어 엔진 검증', () => {
     expect(decoded?.roster.length).toBe(4);
   });
 
-  it('전투 속성 결정 — 장착한 무기 속성 기준 (방어구/장신구 속성과 무관)', () => {
+  it('공격(무기)·방어(방어구) 속성 이원화 및 일치 시너지 +10% 검증', () => {
     const roster = createInitialRoster();
-    const bron = roster[0]; // 기본 속성: water
+    const bron = roster[0];
+    expect(bron.baseElement).toBe('none'); // 초기 무속성
+
     bron.equipment.weapon = 'eq_w';
     bron.equipment.armor = 'eq_a';
-    bron.equipment.accessory = 'eq_acc';
 
-    const { effectiveElement } = computeCharacterStats(bron, [
-      { id: 'eq_w', name: '업화의 대검', recipeId: 'greatsword', slot: 'weapon', element: 'fire', synergyCount: 4, synergyBonus: 0.35, isMasterwork: false, stats: { atk: 10 }, ingredients: [] },
-      { id: 'eq_a', name: '대지의 갑옷', recipeId: 'plate_armor', slot: 'armor', element: 'earth', synergyCount: 4, synergyBonus: 0.35, isMasterwork: false, stats: { def: 5 }, ingredients: [] },
-      { id: 'eq_acc', name: '심해의 부적', recipeId: 'guardian_charm', slot: 'accessory', element: 'water', synergyCount: 3, synergyBonus: 0.2, isMasterwork: false, stats: { hp: 20 }, ingredients: [] },
+    const diffRes = computeCharacterStats(bron, [
+      { id: 'eq_w', name: '업화의 대검', recipeId: 'greatsword', slot: 'weapon', element: 'fire', synergyCount: 4, synergyBonus: 0.22, isMasterwork: false, stats: { pAtk: 10 }, ingredients: [] },
+      { id: 'eq_a', name: '대지의 갑옷', recipeId: 'plate_armor', slot: 'armor', element: 'earth', synergyCount: 4, synergyBonus: 0.22, isMasterwork: false, stats: { def: 5 }, ingredients: [] },
     ]);
-    expect(effectiveElement).toBe('fire');
+    expect(diffRes.attackElement).toBe('fire');
+    expect(diffRes.defenseElement).toBe('earth');
+    expect(diffRes.elementSyncBonus).toBe(0);
+
+    const sameRes = computeCharacterStats(bron, [
+      { id: 'eq_w', name: '업화의 대검', recipeId: 'greatsword', slot: 'weapon', element: 'fire', synergyCount: 4, synergyBonus: 0.22, isMasterwork: false, stats: { pAtk: 10 }, ingredients: [] },
+      { id: 'eq_a', name: '업화의 갑옷', recipeId: 'plate_armor', slot: 'armor', element: 'fire', synergyCount: 4, synergyBonus: 0.22, isMasterwork: false, stats: { def: 5 }, ingredients: [] },
+    ]);
+    expect(sameRes.elementSyncBonus).toBe(0.1);
+    expect(sameRes.stats.pAtk).toBeGreaterThan(diffRes.stats.pAtk);
   });
 
   it('스킬 구슬 크래프팅 — 광역 마력재 미투입 시 단일, 투입 시 광역 및 상세 설명 반환', () => {
@@ -119,7 +148,7 @@ describe('아스트라 기공단 코어 엔진 검증', () => {
       { category: 'wood', element: 'wind', grade: 'low' }
     );
     expect(aoe.scope).toBe('aoe');
-    expect(aoe.resolution.synergyBonus).toBe(0.2);
+    expect(aoe.resolution.synergyBonus).toBe(0.17);
   });
 
   it('1단계 스탯 점감 곡선 — 스킬 가속(H/(H+100)) 및 치명타 레이팅(85% 점근) 검증', () => {

@@ -26,6 +26,7 @@ import {
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
 import { SeededRNG } from '../../core/rng';
 import { mergeMaterials } from '../../core/stats';
+import { helpButtonHtml } from '../helpTip';
 import type {
   ElementType,
   EquipmentSlot,
@@ -211,6 +212,16 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
                 }] ${r.name} — ${r.concept}</option>`
             ).join('')}
           </select>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+            <span class="muted" style="font-size:0.75rem;">⚡ 최선 재료 일괄 투입:</span>
+            ${(['fire', 'wind', 'earth', 'water'] as ElementType[])
+              .map(
+                (el) =>
+                  `<button class="btn btn-sm btn-autofill-el" data-el="${el}" title="${ELEMENT_LABELS[el]} 속성 최상위 등급 재료 우선 자동 투입">${ELEMENT_ICONS[el]} ${ELEMENT_LABELS[el]}</button>`
+              )
+              .join('')}
+            <button id="btn-clear-eq-slots" class="btn btn-sm" title="슬롯 비우기">비우기</button>
+          </div>
         </div>
 
         <div id="forge-slots">
@@ -259,7 +270,10 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
         <!-- 원소 저울 시각화 -->
         <div class="element-scale-box">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong>⚖️ 원소 상쇄 · 동조 저울</strong>
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              <strong>⚖️ 원소 상쇄 · 동조 저울</strong>
+              ${helpButtonHtml('crafting_scale')}
+            </span>
             ${
               eqPreview
                 ? `<span class="badge" style="border:1px solid ${ELEMENT_COLORS[eqPreview.resolution.finalElement]}; color:${ELEMENT_COLORS[eqPreview.resolution.finalElement]}">
@@ -274,10 +288,10 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
               <div class="muted" style="margin-top:6px;">
                 ${
                   eqPreview.resolution.cancelledPairs.length > 0
-                    ? `💥 상극 상쇄 발생: ${eqPreview.resolution.cancelledPairs
-                        .map(([a, b]) => `${ELEMENT_ICONS[a]}${ELEMENT_LABELS[a]}↔${ELEMENT_ICONS[b]}${ELEMENT_LABELS[b]}`)
+                    ? `💥 상성 상쇄 발생: ${eqPreview.resolution.cancelledPairs
+                        .map(([strong, weak]) => `${ELEMENT_ICONS[strong]}${ELEMENT_LABELS[strong]} ▶ ${ELEMENT_ICONS[weak]}${ELEMENT_LABELS[weak]} 상쇄`)
                         .join(', ')}`
-                    : '✨ 상극 상쇄 없음 (원소 순도 유지)'
+                    : '✨ 상성 상쇄 없음 (원소 순도 유지)'
                 }
               </div>
               <div style="margin-top:8px; font-size:0.84rem;">
@@ -305,7 +319,7 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
       <!-- 스킬 구슬 크래프팅 -->
       <div class="panel">
         <h3 class="panel-title">
-          <span>🔮 스킬 구슬 크래프팅</span>
+          <span style="display:inline-flex; align-items:center; gap:6px;">🔮 스킬 구슬 크래프팅 ${helpButtonHtml('skill_orb')}</span>
           <span class="muted">핵심 마력재 + [선택]광역 마력재 + 자유재</span>
         </h3>
 
@@ -528,6 +542,40 @@ export function renderForgeTab(container: HTMLElement, ctx: ForgeTabContext): vo
   container.querySelector('#forge-recipe-select')?.addEventListener('change', (e) => {
     selectedRecipeId = (e.target as HTMLSelectElement).value;
     selectedMatIndices = [];
+    renderForgeTab(container, ctx);
+  });
+
+  // 속성별 최선 재료 일괄 투입
+  container.querySelectorAll<HTMLButtonElement>('.btn-autofill-el').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetEl = btn.dataset.el as ElementType;
+      const used = new Map<number, number>();
+      const nextIndices: number[] = [];
+      for (const cat of requiredSlots) {
+        const candidates = state.materials
+          .map((m, idx) => ({ m, idx, remain: m.count - (used.get(idx) ?? 0) }))
+          .filter((x) => x.m.category === cat && x.remain > 0)
+          .sort((a, b) => {
+            const aMatch = a.m.element === targetEl ? 0 : 1;
+            const bMatch = b.m.element === targetEl ? 0 : 1;
+            if (aMatch !== bMatch) return aMatch - bMatch;
+            return compareMaterials(a.m, b.m);
+          });
+        if (candidates.length > 0) {
+          const picked = candidates[0];
+          nextIndices.push(picked.idx);
+          used.set(picked.idx, (used.get(picked.idx) ?? 0) + 1);
+        } else {
+          nextIndices.push(-1);
+        }
+      }
+      selectedMatIndices = nextIndices;
+      renderForgeTab(container, ctx);
+    });
+  });
+
+  container.querySelector('#btn-clear-eq-slots')?.addEventListener('click', () => {
+    selectedMatIndices = requiredSlots.map(() => -1);
     renderForgeTab(container, ctx);
   });
 

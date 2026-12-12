@@ -40,40 +40,40 @@ body {
 }
 
 .app-shell {
-  max-width: 1220px;
+  width: 100%;
+  max-width: 430px;
   margin: 0 auto;
-  padding: 20px 24px 56px;
+  padding: 12px 12px 52px;
 }
 
 /* 헤더 */
 .top-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 14px 20px;
-  background: rgba(255, 255, 255, 0.92);
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   border-radius: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
   box-shadow: var(--shadow-sm);
 }
 
 .brand-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .brand-logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
   background: linear-gradient(135deg, #0f172a, #2563eb);
   color: #ffffff;
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -82,25 +82,33 @@ body {
 
 .brand-title {
   margin: 0;
-  font-size: 1.18rem;
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--text-main);
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .brand-sub {
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   color: var(--text-sub);
   margin-top: 2px;
 }
 
 .header-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.header-actions .btn-sm {
+  padding: 5px 4px;
+  font-size: 0.71rem;
+  text-align: center;
+  white-space: nowrap;
 }
 
 /* FTUE 온보딩 배너 */
@@ -145,31 +153,30 @@ body {
   color: #4c1d95;
 }
 
-/* 탭 바 + 상성 상시 안내 */
+/* 탭 바 + 상성 상시 안내 (430px 모바일 고정 최적화) */
 .tab-bar-wrap {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .tab-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .element-chart-pill {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  font-size: 0.77rem;
+  font-size: 0.72rem;
   color: var(--text-sub);
   box-shadow: var(--shadow-sm);
 }
@@ -178,19 +185,95 @@ body {
   color: var(--text-main);
 }
 
-/* 고정 위치 스탯 포인트 배분 박스 */
+/* 전역 뷰포트 자동 보정 도움말 버튼 & 팝오버 */
+.help-tip-btn {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: help;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: all 0.15s;
+}
+
+.help-tip-btn:hover,
+.help-tip-btn:focus {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+  color: #ffffff;
+  outline: none;
+}
+
+.global-help-popover {
+  position: fixed;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.38);
+  z-index: 9999;
+  text-align: left;
+  font-size: 0.77rem;
+  line-height: 1.5;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+
+.global-help-popover.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.help-tip-title {
+  font-weight: 700;
+  font-size: 0.83rem;
+  color: #93c5fd;
+  margin-bottom: 6px;
+}
+
+.global-help-popover ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.global-help-popover li {
+  margin-bottom: 5px;
+}
+
+.global-help-popover code {
+  background: rgba(255, 255, 255, 0.12);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+}
+
+/* 고정 위치 스탯 포인트 배분 박스 (430px 기준 3열×2행) */
 .stat-alloc-box {
   background: #f8fafc;
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 10px;
   margin-bottom: 12px;
 }
 
 .stat-alloc-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .stat-alloc-grid .btn {
@@ -206,12 +289,14 @@ body {
   background: var(--bg-surface);
   color: var(--text-sub);
   border: 1px solid var(--border);
-  padding: 10px 18px;
+  padding: 8px 4px;
   border-radius: 10px;
   cursor: pointer;
   font-weight: 600;
-  font-size: 0.88rem;
-  letter-spacing: -0.01em;
+  font-size: 0.78rem;
+  letter-spacing: -0.02em;
+  text-align: center;
+  white-space: nowrap;
   transition: all 0.15s;
 }
 
@@ -413,37 +498,46 @@ input:focus {
   border-color: var(--accent-blue);
 }
 
-/* 그리드 & 카드 */
+/* 그리드 & 카드 (430px 모바일 세로 1열 기준) */
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 16px;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }
 
 .grid-3 {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 
 /* 2줄이 온전히 다 보이고 3줄째부터 스크롤 (제작 완료 장비 / 스킬 구슬용) */
 .scroll-grid-2rows {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
-  gap: 10px;
-  max-height: 300px;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  max-height: 255px;
   overflow-y: auto;
-  padding: 2px 6px 4px 2px;
+  padding: 2px 4px 4px 2px;
 }
 
-/* 보유 재료 창고용 스크롤 그리드 (약 3줄 높이) */
+/* 보유 재료 창고용 스크롤 그리드 */
 .scroll-grid-materials {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
-  gap: 8px;
+  grid-template-columns: 1fr;
+  gap: 6px;
   max-height: 220px;
   overflow-y: auto;
-  padding: 2px 6px 4px 2px;
+  padding: 2px 4px 4px 2px;
+}
+
+.panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-sm);
 }
 
 .filter-bar {
@@ -882,4 +976,83 @@ input:focus {
   z-index: 999;
   font-size: 0.85rem;
   font-weight: 500;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   480px 초과(PC/태블릿) 와이드 2열 모드 vs 480px 이하 모바일 1열 모드
+   ───────────────────────────────────────────────────────────── */
+@media (min-width: 481px) {
+  .app-shell {
+    max-width: 1140px;
+    padding: 18px 22px 52px;
+  }
+
+  .top-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
+    margin-bottom: 14px;
+  }
+
+  .brand-title {
+    font-size: 1.15rem;
+  }
+
+  .header-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .header-actions .btn-sm {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
+
+  .tab-bar-wrap {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+
+  .tab-bar {
+    display: flex;
+    gap: 8px;
+  }
+
+  .tab-btn {
+    padding: 9px 16px;
+    font-size: 0.86rem;
+  }
+
+  .grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .grid-3 {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+  }
+
+  .scroll-grid-2rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    max-height: 295px;
+  }
+
+  .scroll-grid-materials {
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 8px;
+  }
+
+  .stat-alloc-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .arena-wrap {
+    max-width: 680px;
+    margin: 0 auto;
+  }
 }

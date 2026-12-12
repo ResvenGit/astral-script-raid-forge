@@ -32,58 +32,78 @@ export interface ElementResolution {
   synergyBonus: number; // 0, 0.1, 0.2, 0.35
 }
 
-/** 6.1 원소 상쇄(불↔땅, 물↔바람 1:1 제거) + 다수결 + 동조 시너지 계산 */
+/**
+ * 주력 속성 중심 단방향 상쇄 + 동수 무속성 규칙 + 점감 동조 시너지
+ * 1) 무속성 제외 최다 속성을 주력 속성으로 선정 (동수이면 즉시 무속성, 시너지 0%)
+ * 2) 주력 속성을 상성으로 이기는 천적 속성(불←물, 바람←불, 땅←바람, 물←땅)만 주력 속성을 1:1 상쇄
+ *    - 예: 바람2+물1+땅1 → 주력 바람(2), 천적 불 없음 → 상쇄 없이 바람2 (+10%)
+ *    - 예: 불3+물1 → 주력 불(3), 천적 물(1) 상쇄 → 불2 (+10%)
+ *    - 예: 바람2+물2 → 동수 → 무속성 (+0%)
+ * 3) 최종 유효 개수 동조 시너지: 1개 0%, 2개 +10%, 3개 +17%(+10+7), 4개 +22%(+10+7+5)
+ */
+const COUNTER_OF: Partial<Record<ElementType, ElementType>> = {
+  fire: 'water',  // 불의 천적은 물
+  wind: 'fire',   // 바람의 천적은 불
+  earth: 'wind',  // 땅의 천적은 바람
+  water: 'earth', // 물의 천적은 땅
+};
+
 export function resolveCraftElement(elements: ElementType[]): ElementResolution {
-  const counts: Record<ElementType, number> = {
+  const orig: Record<ElementType, number> = {
     fire: 0,
     wind: 0,
     earth: 0,
     water: 0,
     none: 0,
   };
-  for (const el of elements) counts[el]++;
+  for (const el of elements) orig[el]++;
 
+  const counts: Record<ElementType, number> = { ...orig };
   const cancelledPairs: Array<[ElementType, ElementType]> = [];
 
-  // 불 ↔ 땅 상쇄
-  const fireEarth = Math.min(counts.fire, counts.earth);
-  for (let i = 0; i < fireEarth; i++) cancelledPairs.push(['fire', 'earth']);
-  counts.fire -= fireEarth;
-  counts.earth -= fireEarth;
-
-  // 물 ↔ 바람 상쇄
-  const waterWind = Math.min(counts.water, counts.wind);
-  for (let i = 0; i < waterWind; i++) cancelledPairs.push(['water', 'wind']);
-  counts.water -= waterWind;
-  counts.wind -= waterWind;
-
-  // 다수결 판정 (무속성 제외)
+  // 1. 원본 개수 기준 최다 주력 속성 판정 (동수면 즉시 무속성)
   const elementalCandidates: ElementType[] = ['fire', 'wind', 'earth', 'water'];
-  let bestEl: ElementType = 'none';
+  let dominant: ElementType = 'none';
   let bestCount = 0;
   let tie = false;
 
   for (const el of elementalCandidates) {
-    if (counts[el] > bestCount) {
-      bestCount = counts[el];
-      bestEl = el;
+    if (orig[el] > bestCount) {
+      bestCount = orig[el];
+      dominant = el;
       tie = false;
-    } else if (counts[el] === bestCount && bestCount > 0) {
+    } else if (orig[el] === bestCount && bestCount > 0) {
       tie = true;
     }
   }
 
-  const finalElement: ElementType = tie || bestCount === 0 ? 'none' : bestEl;
+  if (tie || bestCount === 0 || dominant === 'none') {
+    return {
+      finalElement: 'none',
+      cancelledPairs: [],
+      remainingCounts: counts,
+      synergyCount: 0,
+      synergyBonus: 0,
+    };
+  }
 
-  // 동조 시너지: 최종 속성과 일치하는 "원본 재료" 개수
-  const synergyCount =
-    finalElement === 'none'
-      ? 0
-      : elements.filter((e) => e === finalElement).length;
+  // 2. 주력 속성의 천적 속성만 주력 속성을 1:1 상쇄
+  const counterEl = COUNTER_OF[dominant];
+  if (counterEl && orig[counterEl] > 0) {
+    const cancelCount = Math.min(orig[dominant], orig[counterEl]);
+    counts[dominant] = Math.max(0, orig[dominant] - cancelCount);
+    for (let i = 0; i < cancelCount; i++) {
+      cancelledPairs.push([counterEl, dominant]);
+    }
+  }
+
+  const remainingDominant = counts[dominant];
+  const finalElement: ElementType = remainingDominant > 0 ? dominant : 'none';
+  const synergyCount = finalElement === 'none' ? 0 : remainingDominant;
 
   let synergyBonus = 0;
-  if (synergyCount >= 4) synergyBonus = 0.35;
-  else if (synergyCount === 3) synergyBonus = 0.2;
+  if (synergyCount >= 4) synergyBonus = 0.22;
+  else if (synergyCount === 3) synergyBonus = 0.17;
   else if (synergyCount === 2) synergyBonus = 0.1;
 
   return {
@@ -131,8 +151,7 @@ export function previewEquipmentCraft(
     stats[key] = Number(((v as number) * synergyMult).toFixed(3));
   }
 
-  const synLabel = resolution.synergyCount >= 2 ? `${resolution.synergyCount}중 공명 ` : '';
-  const previewName = `${synLabel}${ELEMENT_PREFIX[resolution.finalElement]} ${recipe.name}`;
+  const previewName = `${ELEMENT_PREFIX[resolution.finalElement]} ${recipe.name}`;
   return { resolution, stats, previewName };
 }
 
@@ -268,11 +287,19 @@ export function craftSkillOrb(
     ingredients.push({ category: 'mana', element: aoeMod.element, grade: aoeMod.grade, manaTag: 'aoe_mod' });
   }
 
+  const damageType: 'physical' | 'magical' =
+    preview.tag === 'taunt' ||
+    preview.tag === 'deaggro' ||
+    (preview.tag === 'damage' && (freeSlot.category === 'mineral' || freeSlot.category === 'beast'))
+      ? 'physical'
+      : 'magical';
+
   return {
     id: `orb_${Date.now()}_${rng.int(100, 999)}`,
     name: preview.name,
     tag: preview.tag,
     scope: preview.scope,
+    damageType,
     element: preview.resolution.finalElement,
     cooldown: preview.cooldown,
     power: preview.power,

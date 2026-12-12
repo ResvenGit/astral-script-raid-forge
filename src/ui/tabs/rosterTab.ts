@@ -7,6 +7,7 @@ import {
   BASE_SKILLS,
   CONDITION_LABELS,
   POINT_VALUES,
+  SKILL_TAG_DESCRIPTIONS,
   SKILL_TAG_LABELS,
 } from '../../core/data/gameData';
 import { ELEMENT_COLORS, ELEMENT_ICONS, ELEMENT_LABELS } from '../../core/elements';
@@ -18,6 +19,7 @@ import {
   xpNeededForLevel,
 } from '../../core/stats';
 import type { ConditionType, SaveState, SkillDef } from '../../core/types';
+import { helpButtonHtml } from '../helpTip';
 
 export interface RosterTabContext {
   state: SaveState;
@@ -28,9 +30,10 @@ export interface RosterTabContext {
 
 let selectedCharId = 'bron';
 
-const STAT_KO_LABELS: Record<'hp' | 'atk' | 'def' | 'crit' | 'cdr', string> = {
+const STAT_KO_LABELS: Record<'hp' | 'pAtk' | 'mAtk' | 'def' | 'crit' | 'cdr', string> = {
   hp: '체력',
-  atk: '공격력',
+  pAtk: '물리공격',
+  mAtk: '마법공격',
   def: '방어력',
   crit: '치명타',
   cdr: '쿨감',
@@ -55,7 +58,7 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
     selectedCharId = state.roster[0]?.id ?? '';
   }
   const char = state.roster.find((c) => c.id === selectedCharId)!;
-  const { stats, effectiveElement } = computeCharacterStats(char, state.equipments);
+  const { stats, attackElement, defenseElement, elementSyncBonus } = computeCharacterStats(char, state.equipments);
 
   const allAvailableSkills: SkillDef[] = [
     ...Object.values(BASE_SKILLS).filter((s) => s.id !== 'basic_attack'),
@@ -70,8 +73,8 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
       <!-- 좌측: 기공단 로스터 & 출격 파티(최대 4인) -->
       <div class="panel">
         <h3 class="panel-title">
-          <span>🧑‍🤝‍🧑 기공단 로스터 (출격 ${state.activePartyIds.length}/4인)</span>
-          <span class="muted">클릭하여 전술각인 편집</span>
+          <span>🧑‍🤝‍🧑 기공단 로스터 (${state.roster.length}/8인 · 출격 ${state.activePartyIds.length}/4인)</span>
+          <button id="btn-add-char" class="btn btn-sm btn-primary" ${state.roster.length >= 8 ? 'disabled' : ''}>+ 새 대원 영입</button>
         </h3>
         <div style="display:flex; flex-direction:column; gap:8px;">
           ${state.roster
@@ -85,13 +88,18 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                 }; background:${isSelected ? '#eff6ff' : 'var(--bg-surface)'}">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <div>
-                      <strong style="color:${ELEMENT_COLORS[info.effectiveElement]}">
-                        ${ELEMENT_ICONS[info.effectiveElement]} ${c.name}
-                      </strong>
+                      <strong>${c.name}</strong>
                       <span class="badge">Lv.${c.level}</span>
+                      <span class="badge" style="color:${ELEMENT_COLORS[info.attackElement]};" title="공격 속성 (무기)">⚔️${ELEMENT_ICONS[info.attackElement]}</span>
+                      <span class="badge" style="color:${ELEMENT_COLORS[info.defenseElement]};" title="방어 속성 (방어구)">🛡️${ELEMENT_ICONS[info.defenseElement]}</span>
+                      ${
+                        info.elementSyncBonus > 0
+                          ? '<span class="badge badge-gold">✨+10%</span>'
+                          : ''
+                      }
                       ${
                         c.pendingPoints > 0
-                          ? `<span class="badge" style="background:rgba(251,191,36,0.2); color:var(--accent-gold)">+${c.pendingPoints} pt</span>`
+                          ? `<span class="badge badge-blue">+${c.pendingPoints}pt</span>`
                           : ''
                       }
                       <div class="muted">${c.roleTitle} · XP ${c.xp}/${xpNeededForLevel(c.level)}</div>
@@ -104,12 +112,12 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                     </label>
                   </div>
                   <div class="muted" style="margin-top:6px;">
-                    체력 ${info.stats.hp} · 공격력 ${info.stats.atk} · 방어력 ${info.stats.def} · 치명타 ${(
+                    체력 ${info.stats.hp} · 물공 ${info.stats.pAtk} · 마공 ${info.stats.mAtk} · 방어 ${info.stats.def} · 치명 ${(
                       info.stats.critRate * 100
                     ).toFixed(1)}% · 쿨감 ${(info.stats.cdr * 100).toFixed(1)}%
                   </div>
-                  <div class="muted" style="margin-top:2px; font-size:0.74rem;">
-                    투자 포인트: 체력 ${c.allocatedPoints.hp} · 공격 ${c.allocatedPoints.atk} · 방어 ${c.allocatedPoints.def} · 치명 ${c.allocatedPoints.crit} · 쿨감 ${c.allocatedPoints.cdr}
+                  <div class="muted" style="margin-top:2px; font-size:0.73rem;">
+                    투자: 체${c.allocatedPoints.hp} 물${c.allocatedPoints.pAtk} 마${c.allocatedPoints.mAtk} 방${c.allocatedPoints.def} 치${c.allocatedPoints.crit} 쿨${c.allocatedPoints.cdr}
                   </div>
                 </div>
               `;
@@ -131,15 +139,32 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
       <!-- 우측: 선택 캐릭터 상세 (스탯 배분 · 장비 · 스킬 · 전술 스크립트) -->
       <div class="panel">
         <h3 class="panel-title">
-          <span style="color:${ELEMENT_COLORS[effectiveElement]}">${ELEMENT_ICONS[effectiveElement]} ${char.name} — 전술각인 & 무장</span>
-          <span class="badge">전투 속성: ${ELEMENT_LABELS[effectiveElement]}</span>
+          <span style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span>${char.name} — 전술각인 &amp; 무장</span>
+            <button id="btn-rename-char" class="btn btn-sm" style="padding:2px 7px; font-size:0.74rem;">✏️ 이름 변경</button>
+            ${
+              state.roster.length > 1
+                ? `<button id="btn-del-char" class="btn btn-danger btn-sm" style="padding:2px 7px; font-size:0.74rem;">방출</button>`
+                : ''
+            }
+          </span>
+          <span style="display:flex; gap:5px; flex-wrap:wrap;">
+            <span class="badge" style="color:${ELEMENT_COLORS[attackElement]};">⚔️ 공격: ${ELEMENT_ICONS[attackElement]} ${ELEMENT_LABELS[attackElement]}</span>
+            <span class="badge" style="color:${ELEMENT_COLORS[defenseElement]};">🛡️ 방어: ${ELEMENT_ICONS[defenseElement]} ${ELEMENT_LABELS[defenseElement]}</span>
+            ${
+              elementSyncBonus > 0
+                ? '<span class="badge badge-gold">✨ 공·방 일치 +10%</span>'
+                : ''
+            }
+          </span>
         </h3>
 
         <!-- 스탯 포인트 배분 영역 (점감 곡선 적용 · 고정 위치 · 초기화석 사용) -->
         <div class="stat-alloc-box">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
-            <span style="font-size:0.84rem; font-weight:700;">
+            <span style="font-size:0.84rem; font-weight:700; display:inline-flex; align-items:center; gap:6px;">
               ✨ 스탯 포인트 배분 (잔여: <strong style="color:${char.pendingPoints > 0 ? 'var(--accent-blue)' : 'var(--text-sub)'}">${char.pendingPoints} pt</strong>)
+              ${helpButtonHtml('stat_formula')}
             </span>
             <div style="display:flex; align-items:center; gap:8px;">
               <span class="muted" style="font-size:0.74rem;" title="치명타 = 5%+80%×R/(R+120), 쿨감 = H/(H+100)">
@@ -156,13 +181,14 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
             </div>
           </div>
           <div class="stat-alloc-grid">
-            ${(['hp', 'atk', 'def', 'crit', 'cdr'] as const)
+            ${(['hp', 'pAtk', 'mAtk', 'def', 'crit', 'cdr'] as const)
               .map((k) => {
                 const pt = char.allocatedPoints[k];
                 const disabled = char.pendingPoints <= 0;
                 let gainHint = '';
                 if (k === 'hp') gainHint = `+${POINT_VALUES.hp}`;
-                else if (k === 'atk') gainHint = `+${POINT_VALUES.atk}`;
+                else if (k === 'pAtk') gainHint = `+${POINT_VALUES.pAtk}`;
+                else if (k === 'mAtk') gainHint = `+${POINT_VALUES.mAtk}`;
                 else if (k === 'def') gainHint = `+${POINT_VALUES.def}`;
                 else if (k === 'crit') {
                   const delta = (critRatingToRate(stats.critRating + POINT_VALUES.critRating) - stats.critRate) * 100;
@@ -174,7 +200,7 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
                 return `
                   <button class="btn btn-sm btn-spend-pt" data-stat="${k}" ${disabled ? 'disabled' : ''} title="${STAT_KO_LABELS[k]} +1 투자 시 예상 증가: ${gainHint}">
                     <div>+${STAT_KO_LABELS[k]}</div>
-                    <div style="font-size:0.71rem; opacity:0.8;">${pt}pt (${gainHint})</div>
+                    <div style="font-size:0.7rem; opacity:0.8;">${pt}pt (${gainHint})</div>
                   </button>
                 `;
               })
@@ -182,13 +208,13 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
           </div>
         </div>
 
-        <!-- 장비 3슬롯 -->
+        <!-- 장비 3슬롯 (430px 모바일: 1열로 이름 잘림 방지) -->
         <div style="margin-bottom:12px;">
-          <div class="muted" style="margin-bottom:4px;">장착 장비 (<strong>장착한 무기의 속성</strong>이 캐릭터 전투 속성을 결정합니다)</div>
-          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+          <div class="muted" style="margin-bottom:4px;">장착 장비 (<strong>무기=공격속성 · 방어구=방어속성</strong>, 일치 시 +10%)</div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
             ${(['weapon', 'armor', 'accessory'] as const)
               .map((slot) => {
-                const label = slot === 'weapon' ? '무기 (속성 결정)' : slot === 'armor' ? '방어구' : '장신구';
+                const label = slot === 'weapon' ? '무기 (공격속성)' : slot === 'armor' ? '방어구 (방어속성)' : '장신구';
                 const options = state.equipments.filter((e) => e.slot === slot);
                 return `
                   <div>
@@ -230,27 +256,36 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
           </div>
         </div>
 
-        <!-- 스킬 구슬 3슬롯 -->
+        <!-- 스킬 구슬 3슬롯 (430px 모바일: 1열 배치 + 각 스킬 상세 설명) -->
         <div style="margin-bottom:14px;">
           <div class="muted" style="margin-bottom:4px;">장착 스킬 구슬 (최대 3개 · 제작 구슬은 1인 전용)</div>
-          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+          <div style="display:flex; flex-direction:column; gap:6px;">
             ${[0, 1, 2]
               .map((slotIdx) => {
                 const currentId = char.equippedSkillIds[slotIdx] ?? '';
+                const sk = resolveSkill(currentId, state.craftedSkills);
+                const effCd = Math.max(1.2, sk.cooldown * (1 - stats.cdr)).toFixed(1);
+                const desc = SKILL_TAG_DESCRIPTIONS[sk.tag];
+                const detail = sk.scope === 'aoe' ? desc.aoeDesc : desc.singleDesc;
                 return `
-                  <select class="skill-slot-select" data-slot="${slotIdx}" style="width:100%;">
-                    ${allAvailableSkills
-                      .map((s) => {
-                        const wearer = s.isCrafted
-                          ? state.roster.find((other) => other.id !== char.id && other.equippedSkillIds.includes(s.id))
-                          : undefined;
-                        const wearerTag = wearer ? ` (${wearer.name} 착용 중)` : '';
-                        return `<option value="${s.id}" ${s.id === currentId ? 'selected' : ''}>${s.isCrafted ? '🔮 ' : ''}${
-                          s.name
-                        } (${SKILL_TAG_LABELS[s.tag]})${wearerTag}</option>`;
-                      })
-                      .join('')}
-                  </select>
+                  <div style="padding:7px 9px; background:#f8fafc; border:1px solid var(--border); border-radius:9px;">
+                    <select class="skill-slot-select" data-slot="${slotIdx}" style="width:100%;">
+                      ${allAvailableSkills
+                        .map((s) => {
+                          const wearer = s.isCrafted
+                            ? state.roster.find((other) => other.id !== char.id && other.equippedSkillIds.includes(s.id))
+                            : undefined;
+                          const wearerTag = wearer ? ` (${wearer.name} 착용 중)` : '';
+                          return `<option value="${s.id}" ${s.id === currentId ? 'selected' : ''}>${s.isCrafted ? '🔮 ' : ''}${
+                            s.name
+                          } (${SKILL_TAG_LABELS[s.tag]})${wearerTag}</option>`;
+                        })
+                        .join('')}
+                    </select>
+                    <div class="muted" style="font-size:0.72rem; margin-top:4px; line-height:1.38;">
+                      <strong>${sk.damageType === 'magical' ? '✨마공' : '⚔️물공'} ${sk.power}x · 쿨 ${effCd}초 · ${sk.scope === 'aoe' ? '광역' : '단일'}</strong> — ${detail}
+                    </div>
+                  </div>
                 `;
               })
               .join('')}
@@ -260,7 +295,7 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
         <!-- 하향식 전술 스크립트 에디터 -->
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <strong>⚡ 전술 각인 스크립트 (위에서 아래로 순차 판정)</strong>
+            <strong style="display:inline-flex; align-items:center; gap:6px;">⚡ 전술 각인 스크립트 (위→아래 순차) ${helpButtonHtml('tactical_script')}</strong>
             <button id="btn-add-rule" class="btn btn-sm" ${char.script.length >= 5 ? 'disabled' : ''}>+ 슬롯 추가</button>
           </div>
           <!-- 스킬/스크립트 프리셋 바 (저장 줄 / 불러오기·삭제 줄 분리) -->
@@ -391,8 +426,56 @@ export function renderRosterTab(container: HTMLElement, ctx: RosterTabContext): 
     if (!ok) return;
     state.statResetStones -= 1;
     char.pendingPoints += totalAllocated;
-    char.allocatedPoints = { hp: 0, atk: 0, def: 0, crit: 0, cdr: 0 };
+    char.allocatedPoints = { hp: 0, pAtk: 0, mAtk: 0, def: 0, crit: 0, cdr: 0 };
     ctx.onSaveAndRender(`💎 ${char.name}의 스탯 ${totalAllocated}pt가 초기화되었습니다! (잔여 초기화석 ${state.statResetStones}개)`);
+  });
+
+  // ── 대원 영입 / 이름 변경 / 방출 ─────────────────────────────────
+  container.querySelector('#btn-add-char')?.addEventListener('click', () => {
+    if (state.roster.length >= 8) return;
+    const rawName = prompt('새 대원의 이름을 입력하세요 (최대 10자):', `신입 대원 ${state.roster.length + 1}`);
+    if (rawName === null) return;
+    const name = rawName.trim().slice(0, 10) || `대원 ${state.roster.length + 1}`;
+    const newId = `char_${Date.now()}`;
+    state.roster.push({
+      id: newId,
+      name,
+      roleTitle: '자유 전술 기공사',
+      avatarColor: '#6366f1',
+      baseElement: 'none',
+      level: 1,
+      xp: 0,
+      pendingPoints: 15, // 초기 15pt 자유 배분
+      allocatedPoints: { hp: 0, pAtk: 0, mAtk: 0, def: 0, crit: 0, cdr: 0 },
+      equipment: { weapon: null, armor: null, accessory: null },
+      equippedSkillIds: ['power_strike', 'aegis_barrier', 'healing_light'],
+      script: [{ id: `r_${Date.now()}`, condition: { type: 'always' }, skillId: 'power_strike' }],
+    });
+    selectedCharId = newId;
+    ctx.onSaveAndRender(`🧑‍🤝‍🧑 새 대원 '${name}'이(가) 기공단에 합류했습니다! (초기 15pt 자유 배분 가능)`);
+  });
+
+  container.querySelector('#btn-rename-char')?.addEventListener('click', () => {
+    const rawName = prompt(`'${char.name}'의 새 이름을 입력하세요 (최대 10자):`, char.name);
+    if (rawName === null) return;
+    const nextName = rawName.trim().slice(0, 10);
+    if (!nextName) return;
+    const oldName = char.name;
+    char.name = nextName;
+    ctx.onSaveAndRender(`✏️ '${oldName}'의 이름이 '${nextName}'(으)로 변경되었습니다.`);
+  });
+
+  container.querySelector('#btn-del-char')?.addEventListener('click', () => {
+    if (state.roster.length <= 1) return;
+    const ok = confirm(`'${char.name}' 대원을 기공단에서 방출할까요? (착용 중인 장비는 인벤토리로 돌아갑니다.)`);
+    if (!ok) return;
+    state.roster = state.roster.filter((c) => c.id !== char.id);
+    state.activePartyIds = state.activePartyIds.filter((id) => id !== char.id);
+    if (state.activePartyIds.length === 0 && state.roster.length > 0) {
+      state.activePartyIds = [state.roster[0].id];
+    }
+    selectedCharId = state.roster[0]?.id ?? '';
+    ctx.onSaveAndRender(`👋 '${char.name}' 대원을 방출했습니다.`);
   });
 
   container.querySelectorAll<HTMLSelectElement>('.eq-select').forEach((sel) => {

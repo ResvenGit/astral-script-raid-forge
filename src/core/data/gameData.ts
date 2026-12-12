@@ -24,18 +24,20 @@ export const BOSS_PROTECTED_BY_ADDS_MULT = 0.4; // 잡몹 생존 시 보스 피�
 export const CRIT_RATING_K = 120;
 export const HASTE_K = 100;
 
-/** 스탯 포인트당 증가치 (점감 곡선 기반 재설계) */
+/** 스탯 포인트당 증가치 (물리/마법 이원화 + 점감 곡선 기반) */
 export const POINT_VALUES = {
   hp: 8.0,
-  atk: 1.2,
+  pAtk: 1.3,
+  mAtk: 1.3,
   def: 2.5,
   critRating: 10, // 5% + 80% * R/(R+120) 점감
-  haste: 7,       // CDR = H/(H+100) 점감 (어느 구간이든 포인트당 행동빈도 +7% 일정)
+  haste: 7,       // CDR = H/(H+100) 점감
 };
 
 export const BASE_STATS: StatBlock = {
   hp: 100,
-  atk: 10,
+  pAtk: 10,
+  mAtk: 10,
   def: 5,
   critRate: 0.05,
   critRating: 0,
@@ -102,7 +104,8 @@ export const GRADE_SORT_ORDER: Record<MaterialGrade, number> = {
 /** 장비 스탯 블록 한글 포맷팅 (영문 키 제거 및 % 단위 통일) */
 const STAT_DISPLAY_META: Record<keyof StatBlock, { label: string; isPercent: boolean }> = {
   hp: { label: '체력', isPercent: false },
-  atk: { label: '공격력', isPercent: false },
+  pAtk: { label: '물리공격', isPercent: false },
+  mAtk: { label: '마법공격', isPercent: false },
   def: { label: '방어력', isPercent: false },
   critRate: { label: '치명타', isPercent: true },
   critRating: { label: '치명레이팅', isPercent: false },
@@ -196,14 +199,14 @@ export const CONDITION_LABELS: Record<ConditionType, string> = {
   adds_alive: '소환 잡몹 존재',
 };
 
-/** 하급 재료 1개당 스탯 기여도 */
+/** 1단계 재료 1개당 스탯 기여도 (광물=물리공격, 마력재=마법공격 이원화) */
 export const MATERIAL_STAT_CONTRIB: Record<MaterialCategory, Partial<StatBlock>> = {
-  mineral: { atk: 2, def: 1 },
+  mineral: { pAtk: 2.5, def: 1 },
   gem: { critRate: 0.03, elementAmp: 0.03 },
   wood: { cdr: 0.04, healBonus: 0.05 },
   leather: { hp: 10, debuffResist: 0.03 },
-  beast: { critRate: 0.02, reflect: 0.03 },
-  mana: { atk: 2.5, elementAmp: 0.04 },
+  beast: { pAtk: 1.0, critRate: 0.02, reflect: 0.03 },
+  mana: { mAtk: 2.5, elementAmp: 0.04 },
 };
 
 export interface EquipmentRecipe {
@@ -236,13 +239,14 @@ export const EQUIPMENT_RECIPES: EquipmentRecipe[] = [
   { id: 'fury_seal', name: '분노의 인장', slot: 'accessory', concept: '공격·치명타 버프형', requirements: [{ category: 'mineral', count: 1 }, { category: 'beast', count: 2 }] },
 ];
 
-/** 기본 카탈로그 스킬 */
+/** 기본 카탈로그 스킬 (물리/마법 공격력 스케일링 구분) */
 export const BASE_SKILLS: Record<string, SkillDef> = {
   basic_attack: {
     id: 'basic_attack',
     name: '기본 공격',
     tag: 'damage',
     scope: 'single',
+    damageType: 'physical',
     element: 'none',
     cooldown: 2.2,
     power: 1.0,
@@ -254,9 +258,10 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '도발의 함성',
     tag: 'taunt',
     scope: 'single',
+    damageType: 'physical',
     element: 'none',
     cooldown: 6.5,
-    power: 0.8,
+    power: 0.85,
     critBonus: 0,
     aggroMult: 4.5,
   },
@@ -265,7 +270,8 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '은신의 베일',
     tag: 'deaggro',
     scope: 'single',
-    element: 'wind',
+    damageType: 'physical',
+    element: 'none',
     cooldown: 7.0,
     power: 1.4,
     critBonus: 0,
@@ -276,7 +282,8 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '수호의 방벽',
     tag: 'shield',
     scope: 'single',
-    element: 'water',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 7.5,
     power: 3.4,
     critBonus: 0,
@@ -287,7 +294,8 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '광역 수호 장막',
     tag: 'shield',
     scope: 'aoe',
-    element: 'earth',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 11.0,
     power: 2.1,
     critBonus: 0,
@@ -298,7 +306,8 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '생명의 빛',
     tag: 'heal',
     scope: 'single',
-    element: 'water',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 4.5,
     power: 2.8,
     critBonus: 0.05,
@@ -309,7 +318,8 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '광역 치유의 파동',
     tag: 'heal',
     scope: 'aoe',
-    element: 'water',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 8.5,
     power: 1.85,
     critBonus: 0.05,
@@ -320,6 +330,7 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '소생의 빛',
     tag: 'heal',
     scope: 'single',
+    damageType: 'magical',
     element: 'none',
     cooldown: 16.0,
     power: 2.4,
@@ -332,7 +343,8 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '정화의 숨결',
     tag: 'cleanse',
     scope: 'aoe',
-    element: 'wind',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 6.0,
     power: 0.8,
     critBonus: 0,
@@ -343,9 +355,10 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '전술 차단 파동',
     tag: 'interrupt',
     scope: 'single',
-    element: 'wind',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 9.0,
-    power: 1.2,
+    power: 1.35,
     critBonus: 0.05,
     aggroMult: 1.1,
   },
@@ -354,9 +367,10 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '강력 일격',
     tag: 'damage',
     scope: 'single',
-    element: 'water',
+    damageType: 'physical',
+    element: 'none',
     cooldown: 4.0,
-    power: 2.2,
+    power: 2.25,
     critBonus: 0.1,
     aggroMult: 1.2,
   },
@@ -365,9 +379,10 @@ export const BASE_SKILLS: Record<string, SkillDef> = {
     name: '아케인 폭발',
     tag: 'damage',
     scope: 'aoe',
-    element: 'fire',
+    damageType: 'magical',
+    element: 'none',
     cooldown: 6.5,
-    power: 1.65,
+    power: 1.75,
     critBonus: 0.08,
     aggroMult: 1.1,
   },
@@ -621,14 +636,13 @@ export function createInitialRoster(): CharacterConfig[] {
       name: '브론',
       roleTitle: '선봉 방벽 기공사',
       avatarColor: '#4dabf7',
-      baseElement: 'water',
+      baseElement: 'none',
       level: 1,
       xp: 0,
       pendingPoints: 0,
-      allocatedPoints: { hp: 6, atk: 2, def: 6, crit: 0, cdr: 1 }, // 총 15점
+      allocatedPoints: { hp: 5, pAtk: 2, mAtk: 2, def: 5, crit: 0, cdr: 1 }, // 총 15점
       equipment: { weapon: null, armor: null, accessory: null },
       equippedSkillIds: ['taunt_roar', 'aegis_barrier', 'power_strike'],
-      // FTUE 의도된 1차 결함: 수호의 방벽이 4번 슬롯에 밀려 있어 항상 실행 공격에 가로막힘!
       script: [
         { id: 'b1', condition: { type: 'self_not_top_aggro' }, skillId: 'taunt_roar' },
         { id: 'b2', condition: { type: 'always' }, skillId: 'power_strike' },
@@ -641,11 +655,11 @@ export function createInitialRoster(): CharacterConfig[] {
       name: '이리스',
       roleTitle: '생명 룬 치유사',
       avatarColor: '#38d9a9',
-      baseElement: 'water',
+      baseElement: 'none',
       level: 1,
       xp: 0,
       pendingPoints: 0,
-      allocatedPoints: { hp: 4, atk: 4, def: 2, crit: 1, cdr: 4 },
+      allocatedPoints: { hp: 4, pAtk: 0, mAtk: 5, def: 2, crit: 1, cdr: 3 },
       equipment: { weapon: null, armor: null, accessory: null },
       equippedSkillIds: ['healing_light', 'group_heal', 'purify_breath'],
       script: [
@@ -660,11 +674,11 @@ export function createInitialRoster(): CharacterConfig[] {
       name: '카엘',
       roleTitle: '파쇄 화력 술사',
       avatarColor: '#ff5a36',
-      baseElement: 'water',
+      baseElement: 'none',
       level: 1,
       xp: 0,
       pendingPoints: 0,
-      allocatedPoints: { hp: 2, atk: 7, def: 1, crit: 3, cdr: 2 },
+      allocatedPoints: { hp: 2, pAtk: 5, mAtk: 2, def: 1, crit: 3, cdr: 2 },
       equipment: { weapon: null, armor: null, accessory: null },
       equippedSkillIds: ['power_strike', 'arcane_nova', 'disrupt_pulse'],
       script: [
@@ -678,11 +692,11 @@ export function createInitialRoster(): CharacterConfig[] {
       name: '세라',
       roleTitle: '전술 지원 · 소생술사',
       avatarColor: '#fbbf24',
-      baseElement: 'earth',
+      baseElement: 'none',
       level: 1,
       xp: 0,
       pendingPoints: 0,
-      allocatedPoints: { hp: 3, atk: 5, def: 2, crit: 2, cdr: 3 },
+      allocatedPoints: { hp: 3, pAtk: 0, mAtk: 5, def: 2, crit: 2, cdr: 3 },
       equipment: { weapon: null, armor: null, accessory: null },
       equippedSkillIds: ['revive_light', 'ward_dome', 'arcane_nova'],
       script: [
@@ -693,6 +707,26 @@ export function createInitialRoster(): CharacterConfig[] {
       ],
     },
   ];
+}
+
+/** 보스 스킬 조우 해금 시 상세 설명 생성 */
+export function describeBossPatternEffect(p: BossDef['patterns'][number]): string {
+  switch (p.category) {
+    case 'single_buster':
+      return `위협 1위 단일 강타 (공격력 ${Math.round(p.powerMult * 100)}%, 주기 ${p.interval}초) — #피해경감(방벽) 대응`;
+    case 'aoe_threat':
+      return `파티 전원 광역 타격 (공격력 ${Math.round(p.powerMult * 100)}%, 주기 ${p.interval}초)${p.comboFollowupId ? ' · 페이즈2 연계 콤보' : ''} — 광역 방벽/치유 대응`;
+    case 'dot_env':
+      return `무작위 아군 지속피해(DOT ${p.dotTicks ?? 3}틱, 공격력 ${Math.round(p.powerMult * 100)}%) — #상태관리(정화) 대응`;
+    case 'silence_cc':
+      return `위협 2위 ${p.statusDuration ?? 5}초 침묵 + 피해 (${Math.round(p.powerMult * 100)}%) — #상태관리(정화) 대응`;
+    case 'summon':
+      return `하수인 ${p.summonCount ?? 2}체 소환 (생존 시 보스 피해 60% 경감) — 광역 화력으로 즉시 정리`;
+    case 'aggro_reset':
+      return `어그로 1위 위협수치 75% 급감${p.comboFollowupId ? ' + 버스터 연계' : ''} — #대상제어(도발) & #위협완화(은신) 대응`;
+    case 'heal_block':
+      return `파티 전원 ${p.statusDuration ?? 7}초간 회복 억제(치유 -75%) — #상태관리(정화) 또는 #피해경감(방벽) 대응`;
+  }
 }
 
 export function createInitialMaterials(): MaterialItem[] {

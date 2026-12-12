@@ -47,17 +47,24 @@ export function hasteToCdr(haste: number): number {
 export function computeCharacterStats(
   char: CharacterConfig,
   equipments: CraftedEquipment[]
-): { stats: StatBlock; effectiveElement: ElementType } {
+): {
+  stats: StatBlock;
+  attackElement: ElementType;
+  defenseElement: ElementType;
+  elementSyncBonus: number;
+  effectiveElement: ElementType; // 하위 호환용 (= attackElement)
+} {
   const stats: StatBlock = { ...BASE_STATS };
 
-  // 1. 스탯 포인트 반영 (체력/공격/방어 선형, 치명/쿨감은 레이팅·가속으로 누적)
+  // 1. 스탯 포인트 반영 (체력/물리공격/마법공격/방어 선형, 치명/쿨감은 레이팅·가속으로 누적)
   stats.hp += char.allocatedPoints.hp * POINT_VALUES.hp;
-  stats.atk += char.allocatedPoints.atk * POINT_VALUES.atk;
+  stats.pAtk += char.allocatedPoints.pAtk * POINT_VALUES.pAtk;
+  stats.mAtk += char.allocatedPoints.mAtk * POINT_VALUES.mAtk;
   stats.def += char.allocatedPoints.def * POINT_VALUES.def;
   let totalCritRating = char.allocatedPoints.crit * POINT_VALUES.critRating;
   let totalHaste = char.allocatedPoints.cdr * POINT_VALUES.haste;
 
-  // 2. 장착 장비 스탯 합산 (장비의 critRate/cdr도 레이팅·가속으로 환산해 점감 공식 일관 적용)
+  // 2. 장착 장비 스탯 합산
   for (const eqId of [char.equipment.weapon, char.equipment.armor, char.equipment.accessory]) {
     if (!eqId) continue;
     const item = equipments.find((e) => e.id === eqId);
@@ -65,9 +72,9 @@ export function computeCharacterStats(
     for (const [k, v] of Object.entries(item.stats)) {
       const val = v as number;
       if (k === 'critRate') {
-        totalCritRating += val * 200; // 장비 치명타 +10%(0.10) = 레이팅 +20
+        totalCritRating += val * 200;
       } else if (k === 'cdr') {
-        totalHaste += val * 150; // 장비 쿨감 +10%(0.10) = 가속 +15
+        totalHaste += val * 150;
       } else if (k === 'critRating') {
         totalCritRating += val;
       } else if (k === 'haste') {
@@ -79,25 +86,36 @@ export function computeCharacterStats(
     }
   }
 
-  // 3. 점감 공식 적용 및 반올림
+  // 3. 공격 속성(무기) / 방어 속성(방어구) 이원화 및 일치 시너지 +10% (반감 없음)
+  const weapon = char.equipment.weapon ? equipments.find((e) => e.id === char.equipment.weapon) : undefined;
+  const armor = char.equipment.armor ? equipments.find((e) => e.id === char.equipment.armor) : undefined;
+  const attackElement: ElementType = weapon && weapon.element !== 'none' ? weapon.element : 'none';
+  const defenseElement: ElementType = armor && armor.element !== 'none' ? armor.element : 'none';
+  const elementSyncBonus = attackElement !== 'none' && attackElement === defenseElement ? 0.1 : 0;
+
+  if (elementSyncBonus > 0) {
+    stats.pAtk *= 1 + elementSyncBonus;
+    stats.mAtk *= 1 + elementSyncBonus;
+    stats.def *= 1 + elementSyncBonus;
+  }
+
+  // 4. 점감 공식 적용 및 반올림
   stats.hp = Math.round(stats.hp);
-  stats.atk = Number(stats.atk.toFixed(1));
+  stats.pAtk = Number(stats.pAtk.toFixed(1));
+  stats.mAtk = Number(stats.mAtk.toFixed(1));
   stats.def = Number(stats.def.toFixed(1));
   stats.critRating = Math.round(totalCritRating);
   stats.haste = Math.round(totalHaste);
   stats.critRate = Number(critRatingToRate(totalCritRating).toFixed(4));
   stats.cdr = Number(hasteToCdr(totalHaste).toFixed(4));
 
-  // 4. 전투 속성 결정: 장착한 무기 속성 기준 (무기 미장착 또는 무속성 무기이면 캐릭터 기본 속성 유지)
-  let effectiveElement: ElementType = char.baseElement;
-  if (char.equipment.weapon) {
-    const weapon = equipments.find((e) => e.id === char.equipment.weapon);
-    if (weapon && weapon.element !== 'none') {
-      effectiveElement = weapon.element;
-    }
-  }
-
-  return { stats, effectiveElement };
+  return {
+    stats,
+    attackElement,
+    defenseElement,
+    elementSyncBonus,
+    effectiveElement: attackElement,
+  };
 }
 
 export function resolveSkill(skillId: string, craftedSkills: SkillDef[]): SkillDef {

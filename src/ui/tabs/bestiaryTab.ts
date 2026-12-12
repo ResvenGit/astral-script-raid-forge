@@ -5,6 +5,7 @@
 import {
   BOSSES,
   CATEGORY_LABELS,
+  describeBossPatternEffect,
   getMaterialDisplayName,
   GRADE_COLORS,
   GRADE_LABELS,
@@ -116,7 +117,29 @@ export function renderBestiaryTab(container: HTMLElement, state: SaveState): voi
                   ELEMENT_LABELS[boss.dropBias.preferredElement]
                 }</strong> · ${boss.dropBias.preferredCategories.map((c) => CATEGORY_LABELS[c]).join(', ')}
                 ${boss.dropBias.epicChance > 0 ? ' · <strong style="color:var(--accent-gold)">4단계 재료 드랍 가능</strong>' : ''}
-                ${boss.dropBias.dropsResetStone ? ' · <strong style="color:var(--accent-purple)">💎 각인 초기화석 확정 드랍</strong>' : ''}
+                ${boss.dropBias.dropsResetStone ? ' · <strong style="color:var(--accent-purple)">💎 각인 초기화석 확정 드랍</strong>' : ''}<br/>
+                <span class="muted">드랍 마력재(스킬): ${
+                  boss.dropBias.preferredCategories.includes('mana')
+                    ? '⭐ 마력재 고확률 드랍 (전 태그 · #광역 포함)'
+                    : '일반 확률로 전 태그 마력재(#화력/#방벽/#복구/#정화/#도발/#위협완화/#차단/#광역) 드랍'
+                }</span>
+              </div>
+
+              <!-- 보스 스킬 도감 (1회 조우 시 효과 해금) -->
+              <div style="margin-bottom:8px; padding:7px 9px; background:#f8fafc; border:1px solid var(--border); border-radius:8px;">
+                <div class="muted" style="font-size:0.74rem; font-weight:700; margin-bottom:4px;">⚔️ 보스 스킬 (전투에서 1회 조우 시 효과 공개)</div>
+                ${boss.patterns
+                  .map((p) => {
+                    const known = (rec?.discoveredPatterns ?? []).includes(p.id);
+                    return `
+                      <div style="font-size:0.76rem; margin-bottom:3px; color:${known ? 'var(--text-main)' : 'var(--text-sub)'};">
+                        <strong>• ${p.name}</strong>: ${
+                          known ? describeBossPatternEffect(p) : '🔒 ??? (전투에서 1회 조우 시 상세 효과 해금)'
+                        }
+                      </div>
+                    `;
+                  })
+                  .join('')}
               </div>
               <div style="display:flex; flex-direction:column; gap:4px;">
                 ${boss.challenges

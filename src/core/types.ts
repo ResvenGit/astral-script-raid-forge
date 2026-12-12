@@ -55,7 +55,8 @@ export interface ScriptRule {
 
 export interface StatBlock {
   hp: number;
-  atk: number;
+  pAtk: number;          // 물리공격력 (물리 스킬·평타)
+  mAtk: number;          // 마법공격력 (마법·치유·방어막 스킬)
   def: number;
   critRate: number;      // 최종 치명타 확률 (0 ~ 0.85, 레이팅 점감식)
   critRating: number;    // 치명타 레이팅 (포인트 + 장비 환산)
@@ -97,6 +98,7 @@ export interface SkillDef {
   name: string;
   tag: SkillTag;
   scope: SkillScope;
+  damageType: 'physical' | 'magical'; // 물리공격(pAtk) vs 마법공격(mAtk) 스케일링
   element: ElementType;
   cooldown: number;      // 초 단위
   power: number;         // 계수 (공격력 배율 또는 치유/방어막 계수)
@@ -126,7 +128,8 @@ export interface CharacterConfig {
   /** 투자된 스탯 포인트 (총합 = 15 + 5*(level-1)) */
   allocatedPoints: {
     hp: number;
-    atk: number;
+    pAtk: number;
+    mAtk: number;
     def: number;
     crit: number;
     cdr: number;
@@ -263,7 +266,8 @@ export interface ReplaySnapshot {
   party: Array<{
     id: string;
     name: string;
-    element: ElementType;
+    element: ElementType;          // 공격 속성 (무기)
+    defenseElement: ElementType;   // 방어 속성 (방어구)
     hp: number;
     maxHp: number;
     shield: number;
@@ -274,6 +278,12 @@ export interface ReplaySnapshot {
     dotTicksLeft: number;
     totalDamage: number;
     totalHeal: number;
+    skillCooldowns: Array<{
+      skillId: string;
+      name: string;
+      remainingSec: number;
+      totalSec: number;
+    }>;
   }>;
 }
 
@@ -304,6 +314,7 @@ export interface CombatResult {
   deathsCount: number;
   gimmickCounterRate: number; // 0~1
   completedChallengeIds: string[];
+  encounteredPatternIds: string[]; // 이번 전투에서 1회 이상 조우한 보스 패턴 ID (도감 해금용)
   events: CombatEvent[];
   snapshots: ReplaySnapshot[];
   markers: FatalMarker[];
@@ -373,6 +384,7 @@ export interface SaveState {
       bestTimeSec: number | null;
       completedChallenges: string[];
       discoveredDrops: string[];
+      discoveredPatterns?: string[]; // 전투에서 1회 이상 겪어 효과가 해금된 보스 스킬 ID
     }
   >;
   selectedBossId: string;
